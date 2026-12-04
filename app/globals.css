@@ -489,6 +489,7 @@ body::before {
 }
 .table tbody tr:first-child td { border-top: none; }
 .table tbody tr.has-input td.idx-cell { background: var(--paper-2); }
+.table tbody tr.is-qc .idx-cell { box-shadow: inset 3px 0 0 var(--accent); }
 .table .idx-cell {
   width: 38px;
   text-align: center;
@@ -1185,6 +1186,8 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
   .table thead th .u { color: var(--ink-3); }
   body .table .idx-cell { height: auto !important; padding: 3px 0; font-size: 8pt; }
   .table tbody tr.has-input td.idx-cell { background: none; }
+  .table tbody tr.is-qc .idx-cell { box-shadow: none; }
+  .table tbody tr.is-qc td { font-weight: 600; }
   .table .input-cell { width: auto; }
   .table tbody td { padding-top: 3px; padding-bottom: 3px; font-size: 10.5px; line-height: 1.25; }
   .table .diff-cell { padding: 3px 8px; font-size: 10.5px; line-height: 1.25; }

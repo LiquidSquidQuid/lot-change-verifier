@@ -1,12 +1,17 @@
 import type { Analyte, Row, Result } from "./types";
 import { fmtPct, fmtNum, fmtRange } from "./utils";
+import { SAMPLE_OPTIONS, type SampleLabel } from "../numeric";
 import { parseNum, isInvalidEntry, allowedRange, parsePaste } from "../entry";
 
 interface DataTableProps {
   rows: Row[];
   results: (Result | null)[];
   analyte: Analyte;
-  updateRow: (i: number, field: "old" | "new", val: string) => void;
+  updateRow: (
+    i: number,
+    field: "old" | "new" | "sample",
+    val: string
+  ) => void;
   onPaste: (start: number, col: "old" | "new", grid: string[][]) => void;
 }
 
@@ -45,6 +50,7 @@ export function DataTable({
         <thead>
           <tr>
             <th style={{ width: 38 }}>#</th>
+            <th>Sample</th>
             <th className="num">
               Old lot<span className="u">{analyte.units}</span>
             </th>
@@ -77,9 +83,32 @@ export function DataTable({
               analyte.teaFixed != null &&
               res.absDiff > analyte.teaFixed;
             return (
-              <tr key={i} className={hasInput ? "has-input" : ""}>
+              <tr
+                key={i}
+                className={
+                  (hasInput ? "has-input" : "") +
+                  (r.sample.startsWith("QC") ? " is-qc" : "")
+                }
+              >
                 <td className="idx-cell">
                   {String(i + 1).padStart(2, "0")}
+                </td>
+                <td className="input-cell">
+                  <select
+                    className="cell-select"
+                    value={r.sample}
+                    aria-label={`Sample type row ${i + 1}`}
+                    onChange={(e) =>
+                      updateRow(i, "sample", e.target.value as SampleLabel)
+                    }
+                  >
+                    {SAMPLE_OPTIONS.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="print-only print-val">{r.sample}</span>
                 </td>
                 <td className="input-cell">
                   <input

@@ -1,4 +1,5 @@
-import type { QualRow, QualCall, QualKind } from "../qualitative";
+import type { QualRow, QualCall } from "../qualitative";
+import { SAMPLE_OPTIONS } from "../numeric";
 
 interface QualTableProps {
   rows: QualRow[];
@@ -41,25 +42,32 @@ export function QualTable({ rows, updateRow }: QualTableProps) {
             const both = r.old !== "" && r.new !== "";
             const agree = both && r.old === r.new;
             const n = i + 1;
+            const sample = r.sample ?? (r.kind === "QC" ? "QC L1" : "Patient");
             return (
               <tr
                 key={i}
-                className={r.old !== "" || r.new !== "" ? "has-input" : ""}
+                className={
+                  (r.old !== "" || r.new !== "" ? "has-input" : "") +
+                  (r.kind === "QC" ? " is-qc" : "")
+                }
               >
                 <td className="idx-cell">{String(n).padStart(2, "0")}</td>
                 <td className="input-cell">
                   <select
                     className="cell-select"
-                    value={r.kind}
+                    value={sample}
                     aria-label={`Sample type row ${n}`}
                     onChange={(e) =>
-                      updateRow(i, { kind: e.target.value as QualKind })
+                      updateRow(i, { sample: e.target.value })
                     }
                   >
-                    <option value="Patient">Patient</option>
-                    <option value="QC">QC</option>
+                    {SAMPLE_OPTIONS.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
                   </select>
-                  <span className="print-only print-val">{r.kind}</span>
+                  <span className="print-only print-val">{sample}</span>
                 </td>
                 <td className="input-cell">
                   <select

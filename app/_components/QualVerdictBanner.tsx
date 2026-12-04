@@ -71,8 +71,10 @@ export function QualVerdictBanner({
           </div>
         </div>
         <div>
-          <div className="vm-label">Patient samples</div>
-          <div className="vm-value">{summary.patients}</div>
+          <div className="vm-label">QC / Patients</div>
+          <div className="vm-value">
+            {summary.total - summary.patients} / {summary.patients}
+          </div>
         </div>
       </div>
       {showSig && (

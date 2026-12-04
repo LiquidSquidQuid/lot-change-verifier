@@ -35,12 +35,28 @@ import {
   summarizeQualitative,
   type QualRow,
 } from "./qualitative";
+import {
+  SAMPLE_OPTIONS,
+  defaultSample,
+  sampleKind,
+  summarizeNumeric,
+  type SampleLabel,
+} from "./numeric";
 
 const ROW_COUNT = 10;
-const EMPTY_ROWS = () =>
-  Array(ROW_COUNT)
-    .fill(null)
-    .map(() => ({ old: "", new: "" }));
+const EMPTY_ROWS = (qcLevels: number): Row[] =>
+  Array.from({ length: ROW_COUNT }, (_, i) => ({
+    sample: defaultSample(i, qcLevels),
+    old: "",
+    new: "",
+  }));
+const EMPTY_QUAL_ROWS = (qcLevels: number): QualRow[] =>
+  emptyQualRows().map((r, i) => {
+    const sample = defaultSample(i, qcLevels);
+    return { ...r, sample, kind: sampleKind(sample) };
+  });
+const isSample = (v: unknown): v is SampleLabel =>
+  (SAMPLE_OPTIONS as readonly unknown[]).includes(v);
 
 const emptyStudy = (): StudyInfo => ({
   oldLot: "",
@@ -85,7 +101,13 @@ function parseSession(raw: string | null): SavedSession | null {
     !rawRows.every((r) => isObj(r) && isStr(r.old) && isStr(r.new))
   )
     return null;
-  const rows: Row[] = rawRows.map((r) => ({ old: r.old, new: r.new }));
+  const rows: Row[] = rawRows.map((r, i) => ({
+    sample: isSample(r.sample)
+      ? r.sample
+      : defaultSample(i, analyte.qcLevels),
+    old: r.old as string,
+    new: r.new as string,
+  }));
 
   const calls = ["", "POS", "NEG"];
   const rawQual = d.qualRows;
@@ -104,11 +126,19 @@ function parseSession(raw: string | null): SavedSession | null {
     )
   )
     return null;
-  const qualRows = rawQual.map((r) => ({
-    kind: r.kind,
-    old: r.old,
-    new: r.new,
-  })) as QualRow[];
+  const qualRows = rawQual.map((r) => {
+    const sample: SampleLabel = isSample(r.sample)
+      ? r.sample
+      : r.kind === "QC"
+        ? "QC L1"
+        : "Patient";
+    return {
+      kind: sampleKind(sample),
+      sample,
+      old: r.old,
+      new: r.new,
+    };
+  }) as QualRow[];
 
   const st = d.study;
   if (
@@ -137,8 +167,8 @@ export default function Page() {
   const [selected, setSelected] = useState<Analyte | null>(null);
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
-  const [rows, setRows] = useState<Row[]>(EMPTY_ROWS);
-  const [qualRows, setQualRows] = useState<QualRow[]>(emptyQualRows);
+  const [rows, setRows] = useState<Row[]>(() => EMPTY_ROWS(0));
+  const [qualRows, setQualRows] = useState<QualRow[]>(() => EMPTY_QUAL_ROWS(0));
   const [isDemo, setIsDemo] = useState(false);
   const [study, setStudy] = useState<StudyInfo>(emptyStudy);
   const [sessionLoaded, setSessionLoaded] = useState(false);
@@ -302,7 +332,15 @@ export default function Page() {
         o !== 0 ? Math.abs((n - o) / o) : n === 0 ? 0 : 1;
       const absDiff = Math.abs(n - o);
       const pass = evaluate(o, n, selected);
-      return { idx: i, old: o, new: n, pctDiff, absDiff, pass };
+      return {
+        idx: i,
+        old: o,
+        new: n,
+        pctDiff,
+        absDiff,
+        pass,
+        kind: sampleKind(r.sample),
+      };
     });
   }, [rows, selected]);
 
@@ -327,25 +365,17 @@ export default function Page() {
   // Derived: summary with worst drift
   const summary = useMemo(() => {
     const valid = results.filter((r): r is Result => r !== null);
-    if (valid.length === 0) return null;
-    const passing = valid.filter((r) => r.pass).length;
-    const failing = valid.length - passing;
-    const pctFail = failing / valid.length;
-    const overall: "PASS" | "FAIL" | "REVIEW" =
-      failing === 0 ? "PASS" : pctFail > 0.2 ? "FAIL" : "REVIEW";
-    let worst = 0;
-    valid.forEach((r) => {
-      if (r.pctDiff > worst) worst = r.pctDiff;
-    });
-    return { total: valid.length, passing, failing, pctFail, overall, worst };
+    return summarizeNumeric(
+      valid.map(({ kind, pass, pctDiff }) => ({ kind, pass, pctDiff }))
+    );
   }, [results]);
 
   // Actions
   const selectAnalyte = useCallback(
     (a: Analyte) => {
       if (a.name !== selected?.name) {
-        setRows(EMPTY_ROWS());
-        setQualRows(emptyQualRows());
+        setRows(EMPTY_ROWS(a.qcLevels));
+        setQualRows(EMPTY_QUAL_ROWS(a.qcLevels));
         setIsDemo(false);
       }
       setSelected(a);
@@ -370,8 +400,8 @@ export default function Page() {
   const clearAll = () => {
     setSelected(null);
     setSearch("");
-    setRows(EMPTY_ROWS());
-    setQualRows(emptyQualRows());
+    setRows(EMPTY_ROWS(0));
+    setQualRows(EMPTY_QUAL_ROWS(0));
     setIsDemo(false);
     setActiveIdx(0);
     setStudy(emptyStudy());
@@ -386,7 +416,13 @@ export default function Page() {
   const updateStudy = (patch: Partial<StudyInfo>) =>
     setStudy((prev) => ({ ...prev, ...patch }));
 
-  const updateRow = (i: number, field: "old" | "new", val: string) => {
+  const qcLevels = selected?.qcLevels ?? 0;
+
+  const updateRow = (
+    i: number,
+    field: "old" | "new" | "sample",
+    val: string
+  ) => {
     setIsDemo(false);
     setRows((prev) => {
       const copy = [...prev];
@@ -399,18 +435,24 @@ export default function Page() {
     setIsDemo(false);
     setQualRows((prev) => {
       const copy = [...prev];
-      copy[i] = { ...copy[i], ...patch };
+      const next = { ...copy[i], ...patch };
+      if (patch.sample !== undefined) next.kind = sampleKind(patch.sample);
+      copy[i] = next;
       return copy;
     });
   };
 
   const onDemo = () => {
     if (isQual) {
-      const demo = emptyQualRows();
-      demo[0] = { kind: "QC", old: "NEG", new: "NEG" };
-      demo[1] = { kind: "QC", old: "POS", new: "POS" };
-      demo[2] = { kind: "Patient", old: "NEG", new: "NEG" };
-      demo[3] = { kind: "Patient", old: "POS", new: "POS" };
+      const demo = [...qualRows];
+      while (demo.length < 4) {
+        const sample = defaultSample(demo.length, qcLevels);
+        demo.push({ kind: sampleKind(sample), sample, old: "", new: "" });
+      }
+      const calls = ["NEG", "POS", "NEG", "POS"] as const;
+      calls.forEach((c, i) => {
+        demo[i] = { ...demo[i], old: c, new: c };
+      });
       setQualRows(demo);
       setIsDemo(true);
       return;
@@ -420,7 +462,11 @@ export default function Page() {
       setRows(
         demo
           .slice(0, ROW_COUNT)
-          .map((r) => ({ old: String(r.old), new: String(r.new) }))
+          .map((r, i) => ({
+            sample: rows[i]?.sample ?? defaultSample(i, qcLevels),
+            old: String(r.old),
+            new: String(r.new),
+          }))
       );
       setIsDemo(true);
     }
@@ -428,8 +474,8 @@ export default function Page() {
 
   const onClearRows = () => {
     setIsDemo(false);
-    if (isQual) setQualRows(emptyQualRows());
-    else setRows(EMPTY_ROWS());
+    if (isQual) setQualRows(EMPTY_QUAL_ROWS(qcLevels));
+    else setRows(EMPTY_ROWS(qcLevels));
   };
 
   const addRow = () => {
@@ -439,17 +485,28 @@ export default function Page() {
         const extra = Math.max(0, Math.min(2, MAX_ROWS - prev.length));
         return [
           ...prev,
-          ...Array.from({ length: extra }, () => ({
-            kind: "Patient" as const,
-            old: "" as const,
-            new: "" as const,
-          })),
+          ...Array.from({ length: extra }, (_, k) => {
+            const sample = defaultSample(prev.length + k, qcLevels);
+            return {
+              kind: sampleKind(sample),
+              sample,
+              old: "" as const,
+              new: "" as const,
+            };
+          }),
         ];
       });
     } else {
       setRows((prev) => {
         const extra = Math.max(0, Math.min(5, MAX_ROWS - prev.length));
-        return [...prev, ...Array.from({ length: extra }, () => ({ old: "", new: "" }))];
+        return [
+          ...prev,
+          ...Array.from({ length: extra }, (_, k) => ({
+            sample: defaultSample(prev.length + k, qcLevels),
+            old: "",
+            new: "",
+          })),
+        ];
       });
     }
   };
@@ -465,9 +522,14 @@ export default function Page() {
       grid.forEach((cells, i) => {
         const t = startRow + i;
         if (t >= MAX_ROWS) return;
-        while (copy.length <= t) copy.push({ old: "", new: "" });
+        while (copy.length <= t)
+          copy.push({
+            sample: defaultSample(copy.length, qcLevels),
+            old: "",
+            new: "",
+          });
         if (cells.length >= 2) {
-          copy[t] = { old: cells[0], new: cells[1] };
+          copy[t] = { sample: copy[t].sample, old: cells[0], new: cells[1] };
         } else {
           copy[t] = { ...copy[t], [col]: cells[0] };
         }

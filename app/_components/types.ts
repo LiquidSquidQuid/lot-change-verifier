@@ -1,6 +1,8 @@
 import type { Analyte } from "../tea-data";
+import type { SampleKind, SampleLabel } from "../numeric";
 
 export interface Row {
+  sample: SampleLabel;
   old: string;
   new: string;
 }
@@ -12,15 +14,7 @@ export interface Result {
   pctDiff: number;
   absDiff: number;
   pass: boolean;
-}
-
-export interface Summary {
-  total: number;
-  passing: number;
-  failing: number;
-  pctFail: number;
-  overall: "PASS" | "FAIL" | "REVIEW";
-  worst: number;
+  kind: SampleKind;
 }
 
 export type { Analyte };

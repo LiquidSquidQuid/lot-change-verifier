@@ -3,6 +3,7 @@ export type QualKind = "Patient" | "QC";
 
 export interface QualRow {
   kind: QualKind;
+  sample?: string;
   old: QualCall;
   new: QualCall;
 }
