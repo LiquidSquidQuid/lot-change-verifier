@@ -1125,9 +1125,9 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 6px 18px;
-    margin: 10px 0 0;
-    padding: 8px 10px;
+    gap: 4px 14px;
+    margin: 8px 0 0;
+    padding: 6px 10px;
     border: 1px solid #000;
     font-family: var(--mono);
     font-size: 9pt;
@@ -1146,12 +1146,12 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
   }
   .print-study .ps-blank {
     display: inline-block;
-    min-width: 1.1in;
+    min-width: 0.8in;
     border-bottom: 1px solid #000;
   }
 
   /* Section headers and acceptance criteria */
-  .step-header { margin: 10px 0 6px; }
+  .step-header { margin: 8px 0 4px; }
   .step-header .h { font-size: 13pt; }
   .analyte-card { margin-bottom: 0; grid-template-columns: 1.4fr 1fr 1fr 1fr; }
   .analyte-card .cell { border-right: 1px solid var(--rule); border-bottom: none; }
@@ -1221,7 +1221,10 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
   }
   .verdict-stamp { font-size: 30pt; }
   .verdict-stamp .small { font-size: 7.5pt; letter-spacing: 0.12em; margin-top: 6px; color: #000; }
-  .verdict-meta { gap: 12px; }
+  /* one row in print: the narrow-screen stacking rule would otherwise apply */
+  .verdict-banner { grid-template-columns: auto 1fr !important; align-items: center; gap: 24px; padding: 10px 16px 10px 20px; }
+  .verdict-stamp { font-size: 24pt !important; }
+  .verdict-meta { grid-template-columns: repeat(4, 1fr) !important; gap: 12px; }
   .verdict-meta .vm-label { font-size: 7.5pt; margin-bottom: 3px; }
   .verdict-meta .vm-value { font-size: 15pt; }
   .verdict-meta .vm-value .frac { font-size: 9pt; }
@@ -1235,7 +1238,7 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
     break-inside: avoid;
     page-break-inside: avoid;
   }
-  .print-sig .ps-sig-line { border-bottom: 1px solid #000; height: 0.3in; }
+  .print-sig .ps-sig-line { border-bottom: 1px solid #000; height: 0.24in; }
   .print-sig .ps-sig-label {
     margin-top: 3px;
     font-family: var(--mono);
@@ -1247,7 +1250,9 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
 
   /* Footer */
   .print-footer {
-    margin-top: 12px;
+    margin-top: 6px;
+    break-before: avoid;
+    page-break-before: avoid;
     padding-top: 4px;
     border-top: 1px solid #000;
     font-family: var(--mono);
