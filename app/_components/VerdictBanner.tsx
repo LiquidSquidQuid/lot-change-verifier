@@ -4,9 +4,10 @@ import { fmtPct } from "./utils";
 interface VerdictBannerProps {
   summary: Summary;
   showSig: boolean;
+  demo?: boolean;
 }
 
-export function VerdictBanner({ summary, showSig }: VerdictBannerProps) {
+export function VerdictBanner({ summary, showSig, demo }: VerdictBannerProps) {
   const word =
     summary.overall === "PASS"
       ? "Pass"
@@ -32,6 +33,9 @@ export function VerdictBanner({ summary, showSig }: VerdictBannerProps) {
       role="status"
       aria-live="polite"
     >
+      {demo && (
+        <div className="demo-band">Demo data · not QC or patient results</div>
+      )}
       <div className="verdict-stamp">
         {word}.
         <span className="small">{subtitle}</span>

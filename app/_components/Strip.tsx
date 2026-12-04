@@ -9,8 +9,7 @@ export function Strip({ onClear, hasData }: StripProps) {
   return (
     <div className="strip">
       <div>
-        <span className="dot" />
-        System Online · TEa Reference Database v{TEA_VERSION} Loaded · {TOTAL_ANALYTES} Analytes · {QUANTITATIVE_ANALYTES.length} Quantitative · {TOTAL_ANALYTES - QUANTITATIVE_ANALYTES.length} Qualitative
+        TEa Database v{TEA_VERSION} · {TOTAL_ANALYTES} analytes · {QUANTITATIVE_ANALYTES.length} numeric · {TOTAL_ANALYTES - QUANTITATIVE_ANALYTES.length} qualitative
       </div>
       <button className="btn-clear" onClick={onClear} disabled={!hasData}>
         Clear Session

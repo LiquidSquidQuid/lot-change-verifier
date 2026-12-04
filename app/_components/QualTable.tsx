@@ -59,6 +59,7 @@ export function QualTable({ rows, updateRow }: QualTableProps) {
                     className="cell-select"
                     value={r.old}
                     aria-label={`Old lot result row ${n}`}
+                    {...(i === 0 ? { "data-first-cell": "" } : {})}
                     onChange={(e) =>
                       updateRow(i, { old: e.target.value as QualCall })
                     }

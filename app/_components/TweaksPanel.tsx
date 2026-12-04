@@ -9,6 +9,8 @@ interface TweaksPanelProps {
   onThemeChange: (t: string) => void;
   onDensityChange: (d: string) => void;
   onShowSigChange: (v: boolean) => void;
+  onDemo: () => void;
+  canDemo: boolean;
 }
 
 export function TweaksPanel({
@@ -18,6 +20,8 @@ export function TweaksPanel({
   onThemeChange,
   onDensityChange,
   onShowSigChange,
+  onDemo,
+  canDemo,
 }: TweaksPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -81,7 +85,7 @@ export function TweaksPanel({
               <span
                 style={{
                   fontFamily: "var(--mono)",
-                  fontSize: "9.5px",
+                  fontSize: "11px",
                   letterSpacing: "0.08em",
                   textTransform: "uppercase" as const,
                   color: "var(--ink-3)",
@@ -90,6 +94,31 @@ export function TweaksPanel({
                 {showSig ? "On" : "Off"}
               </span>
             </div>
+          </div>
+
+          <div className="tp-group">
+            <div className="tp-label">Training</div>
+            <div className="tp-options">
+              <button
+                className="tp-opt"
+                onClick={onDemo}
+                disabled={!canDemo}
+              >
+                Fill demo data
+              </button>
+            </div>
+            {!canDemo && (
+              <div
+                style={{
+                  fontFamily: "var(--mono)",
+                  fontSize: "11px",
+                  color: "var(--ink-2)",
+                  marginTop: 6,
+                }}
+              >
+                Pick an analyte first
+              </div>
+            )}
           </div>
         </div>
       )}

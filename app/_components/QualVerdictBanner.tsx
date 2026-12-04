@@ -3,11 +3,13 @@ import type { QualSummary } from "../qualitative";
 interface QualVerdictBannerProps {
   summary: QualSummary;
   showSig: boolean;
+  demo?: boolean;
 }
 
 export function QualVerdictBanner({
   summary,
   showSig,
+  demo,
 }: QualVerdictBannerProps) {
   const word =
     summary.overall === "PASS"
@@ -43,6 +45,9 @@ export function QualVerdictBanner({
       role="status"
       aria-live="polite"
     >
+      {demo && (
+        <div className="demo-band">Demo data · not QC or patient results</div>
+      )}
       <div className="verdict-stamp">
         {word}.
         <span className="small">{subtitle}</span>

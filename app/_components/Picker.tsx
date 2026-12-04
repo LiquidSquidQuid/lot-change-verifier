@@ -50,7 +50,7 @@ export const Picker = forwardRef<HTMLInputElement, PickerProps>(
           title={selected ? "Selected Analyte" : "Choose an Analyte"}
           helper={
             <>
-              Search by name, instrument, or specimen · <kbd>⌘K</kbd>
+              Search by name, instrument, or specimen · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd>
             </>
           }
         />

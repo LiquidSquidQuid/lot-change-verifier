@@ -16,6 +16,7 @@ import { EmptyState } from "./_components/EmptyState";
 import { Colophon } from "./_components/Colophon";
 import { TweaksPanel } from "./_components/TweaksPanel";
 import { demoValuesFor } from "./_components/utils";
+import { parseNum, MAX_ROWS } from "./entry";
 import type { Row, Result } from "./_components/types";
 import {
   emptyQualRows,
@@ -36,6 +37,7 @@ export default function Page() {
   const [activeIdx, setActiveIdx] = useState(0);
   const [rows, setRows] = useState<Row[]>(EMPTY_ROWS);
   const [qualRows, setQualRows] = useState<QualRow[]>(emptyQualRows);
+  const [isDemo, setIsDemo] = useState(false);
 
   // Tweaks
   const [theme, setTheme] = useState("paper");
@@ -51,6 +53,7 @@ export default function Page() {
       const stored = localStorage.getItem("lcv-tweaks");
       if (stored) {
         const parsed = JSON.parse(stored);
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time load of saved display settings after hydration
         if (parsed.theme) setTheme(parsed.theme);
         if (parsed.density) setDensity(parsed.density);
         if (parsed.showSig !== undefined) setShowSig(parsed.showSig);
@@ -117,9 +120,9 @@ export default function Page() {
   const results = useMemo((): (Result | null)[] => {
     if (!selected) return [];
     return rows.map((r, i) => {
-      const o = parseFloat(r.old);
-      const n = parseFloat(r.new);
-      if (isNaN(o) || isNaN(n)) return null;
+      const o = parseNum(r.old);
+      const n = parseNum(r.new);
+      if (o === null || n === null) return null;
       const pctDiff =
         o !== 0 ? Math.abs((n - o) / o) : n === 0 ? 0 : 1;
       const absDiff = Math.abs(n - o);
@@ -152,21 +155,40 @@ export default function Page() {
   }, [results]);
 
   // Actions
-  const selectAnalyte = useCallback((a: Analyte) => {
-    setSelected(a);
-    setSearch(a.name);
-    setOpen(false);
-  }, []);
+  const selectAnalyte = useCallback(
+    (a: Analyte) => {
+      if (a.name !== selected?.name) {
+        setRows(EMPTY_ROWS());
+        setQualRows(emptyQualRows());
+        setIsDemo(false);
+      }
+      setSelected(a);
+      setSearch(a.name);
+      setOpen(false);
+      setActiveIdx(0);
+    },
+    [selected]
+  );
+
+  const selectedName = selected?.name;
+  // Focus the first entry control once an analyte is chosen
+  useEffect(() => {
+    if (selectedName)
+      document.querySelector<HTMLElement>("[data-first-cell]")?.focus();
+  }, [selectedName]);
 
   const clearAll = () => {
     setSelected(null);
     setSearch("");
     setRows(EMPTY_ROWS());
     setQualRows(emptyQualRows());
+    setIsDemo(false);
+    setActiveIdx(0);
     inputRef.current?.focus();
   };
 
   const updateRow = (i: number, field: "old" | "new", val: string) => {
+    setIsDemo(false);
     setRows((prev) => {
       const copy = [...prev];
       copy[i] = { ...copy[i], [field]: val };
@@ -175,6 +197,7 @@ export default function Page() {
   };
 
   const updateQualRow = (i: number, patch: Partial<QualRow>) => {
+    setIsDemo(false);
     setQualRows((prev) => {
       const copy = [...prev];
       copy[i] = { ...copy[i], ...patch };
@@ -190,6 +213,7 @@ export default function Page() {
       demo[2] = { kind: "Patient", old: "NEG", new: "NEG" };
       demo[3] = { kind: "Patient", old: "POS", new: "POS" };
       setQualRows(demo);
+      setIsDemo(true);
       return;
     }
     if (selected) {
@@ -199,11 +223,59 @@ export default function Page() {
           .slice(0, ROW_COUNT)
           .map((r) => ({ old: String(r.old), new: String(r.new) }))
       );
+      setIsDemo(true);
     }
   };
 
-  const onClearRows = () =>
-    isQual ? setQualRows(emptyQualRows()) : setRows(EMPTY_ROWS());
+  const onClearRows = () => {
+    setIsDemo(false);
+    if (isQual) setQualRows(emptyQualRows());
+    else setRows(EMPTY_ROWS());
+  };
+
+  const addRow = () => {
+    setIsDemo(false);
+    if (isQual) {
+      setQualRows((prev) => {
+        const extra = Math.max(0, Math.min(2, MAX_ROWS - prev.length));
+        return [
+          ...prev,
+          ...Array.from({ length: extra }, () => ({
+            kind: "Patient" as const,
+            old: "" as const,
+            new: "" as const,
+          })),
+        ];
+      });
+    } else {
+      setRows((prev) => {
+        const extra = Math.max(0, Math.min(5, MAX_ROWS - prev.length));
+        return [...prev, ...Array.from({ length: extra }, () => ({ old: "", new: "" }))];
+      });
+    }
+  };
+
+  const pasteRows = (
+    startRow: number,
+    col: "old" | "new",
+    grid: string[][]
+  ) => {
+    setIsDemo(false);
+    setRows((prev) => {
+      const copy = [...prev];
+      grid.forEach((cells, i) => {
+        const t = startRow + i;
+        if (t >= MAX_ROWS) return;
+        while (copy.length <= t) copy.push({ old: "", new: "" });
+        if (cells.length >= 2) {
+          copy[t] = { old: cells[0], new: cells[1] };
+        } else {
+          copy[t] = { ...copy[t], [col]: cells[0] };
+        }
+      });
+      return copy;
+    });
+  };
 
   // Keyboard nav for picker
   const onKey = useCallback(
@@ -230,11 +302,6 @@ export default function Page() {
     },
     [open, flat, activeIdx, selectAnalyte]
   );
-
-  // Reset activeIdx on search change
-  useEffect(() => {
-    setActiveIdx(0);
-  }, [search]);
 
   // ⌘K to focus search
   useEffect(() => {
@@ -275,6 +342,7 @@ export default function Page() {
         search={search}
         setSearch={(v) => {
           setSearch(v);
+          setActiveIdx(0);
           setSelected(null);
           setOpen(true);
         }}
@@ -290,6 +358,7 @@ export default function Page() {
         onClearSelection={() => {
           setSelected(null);
           setSearch("");
+          setActiveIdx(0);
           setOpen(true);
           inputRef.current?.focus();
         }}
@@ -312,11 +381,18 @@ export default function Page() {
                 }
               />
 
+              {isDemo && (
+                <div className="demo-band">
+                  Demo data · not QC or patient results
+                </div>
+              )}
+
               <QualTable rows={qualRows} updateRow={updateQualRow} />
 
               <TableActions
-                onDemo={onDemo}
                 onClear={onClearRows}
+                onAddRow={addRow}
+                rowCount={qualRows.length}
                 count={
                   qualRows.filter((r) => r.old !== "" && r.new !== "").length
                 }
@@ -327,6 +403,7 @@ export default function Page() {
                   key={`${qualSummary.overall}-${qualSummary.total}`}
                   summary={qualSummary}
                   showSig={showSig}
+                  demo={isDemo}
                 />
               )}
             </>
@@ -343,16 +420,24 @@ export default function Page() {
               }
             />
 
+            {isDemo && (
+              <div className="demo-band">
+                Demo data · not QC or patient results
+              </div>
+            )}
+
             <DataTable
               rows={rows}
               results={results}
               analyte={selected}
               updateRow={updateRow}
+              onPaste={pasteRows}
             />
 
             <TableActions
-              onDemo={onDemo}
               onClear={onClearRows}
+              onAddRow={addRow}
+              rowCount={rows.length}
               count={results.filter(Boolean).length}
             />
 
@@ -361,6 +446,7 @@ export default function Page() {
                 key={`${summary.overall}-${summary.total}`}
                 summary={summary}
                 showSig={showSig}
+                demo={isDemo}
               />
             )}
             </>
@@ -379,6 +465,8 @@ export default function Page() {
         onThemeChange={setTheme}
         onDensityChange={setDensity}
         onShowSigChange={setShowSig}
+        onDemo={onDemo}
+        canDemo={selected != null}
       />
     </div>
   );
