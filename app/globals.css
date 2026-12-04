@@ -585,12 +585,14 @@ body::before {
 /* Density variants */
 body.density-compact .cell-input,
 body.density-compact .table .idx-cell { height: 36px; }
-body.density-compact .cell-input { font-size: 13px; padding: 8px 12px; }
+body.density-compact .cell-input,
+body.density-compact .cell-select { font-size: 13px; padding: 8px 12px; }
 body.density-compact .table thead th { padding: 9px 12px; }
 
 body.density-roomy .cell-input,
 body.density-roomy .table .idx-cell { height: 52px; }
-body.density-roomy .cell-input { font-size: 15px; padding: 14px 16px; }
+body.density-roomy .cell-input,
+body.density-roomy .cell-select { font-size: 15px; padding: 14px 16px; }
 
 /* === TABLE FOOTER ACTIONS === */
 .table-actions {
