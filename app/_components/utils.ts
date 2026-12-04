@@ -16,14 +16,16 @@ export function fmtNum(v: number | null | undefined): string {
   return v.toFixed(3);
 }
 
-// Allowed-range label: both ends share one decimal count, chosen from |hi|.
-// When the old value is non-negative (a concentration), a negative lower
-// bound is meaningless and is clamped to 0.
-export function fmtRange(lo: number, hi: number, old?: number): string {
+// Allowed-range label: both ends use one decimal more than the old-lot entry
+// as typed (capped at 3), so adjacent rows stay consistent. When the old value
+// is non-negative (a concentration), a negative lower bound is clamped to 0.
+export function fmtRange(lo: number, hi: number, oldText: string): string {
   if (!isFinite(lo) || !isFinite(hi)) return "—";
-  const abs = Math.abs(hi);
-  const d = abs >= 1000 ? 0 : abs >= 100 ? 1 : abs >= 1 ? 2 : 3;
-  const low = old != null && old >= 0 && lo < 0 ? 0 : lo;
+  const t = oldText.trim();
+  const dot = t.indexOf(".");
+  const typed = dot < 0 ? 0 : t.length - dot - 1;
+  const d = Math.min(3, typed + 1);
+  const low = Number(t) >= 0 && lo < 0 ? 0 : lo;
   return `${low.toFixed(d)} – ${hi.toFixed(d)}`;
 }
 

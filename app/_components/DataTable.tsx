@@ -113,7 +113,7 @@ export function DataTable({
                   <span className="print-only print-val print-num">{r.new}</span>
                 </td>
                 <td className="diff-cell range">
-                  {range ? fmtRange(range.lo, range.hi, oldNum ?? undefined) : ""}
+                  {range ? fmtRange(range.lo, range.hi, r.old) : ""}
                 </td>
                 <td className={"diff-cell" + (pctOver ? " over" : "")}>
                   {res ? fmtPct(res.pctDiff) : ""}

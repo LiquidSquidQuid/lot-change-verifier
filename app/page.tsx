@@ -595,6 +595,7 @@ export default function Page() {
                 onClear={onClearRows}
                 onAddRow={addRow}
                 rowCount={qualRows.length}
+                atMax={qualRows.length >= MAX_ROWS}
                 onPrint={onPrint}
                 count={
                   qualRows.filter((r) => r.old !== "" && r.new !== "").length
@@ -641,6 +642,7 @@ export default function Page() {
               onClear={onClearRows}
               onAddRow={addRow}
               rowCount={rows.length}
+              atMax={rows.length >= MAX_ROWS}
               onPrint={onPrint}
               count={results.filter(Boolean).length}
             />

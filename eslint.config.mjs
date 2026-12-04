@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Reference handoff, not app code.
+    "design_handoff_lot_change_verifier/**",
   ]),
 ]);
 

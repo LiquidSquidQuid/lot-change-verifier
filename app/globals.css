@@ -627,6 +627,8 @@ body.density-roomy .cell-select { font-size: 15px; padding: 14px 16px; }
   transition: color .15s ease, border-color .15s ease;
 }
 .link-btn:hover { color: var(--ink); border-color: var(--ink); }
+.link-btn:disabled,
+.link-btn:disabled:hover { color: var(--ink-4); border-color: var(--rule); cursor: default; }
 
 /* === VERDICT / SUMMARY === */
 .verdict-banner {
@@ -1124,7 +1126,7 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
     flex-wrap: wrap;
     align-items: baseline;
     gap: 6px 18px;
-    margin: 14px 0 0;
+    margin: 10px 0 0;
     padding: 8px 10px;
     border: 1px solid #000;
     font-family: var(--mono);
@@ -1149,9 +1151,12 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
   }
 
   /* Section headers and acceptance criteria */
-  .step-header { margin: 14px 0 6px; }
+  .step-header { margin: 10px 0 6px; }
   .step-header .h { font-size: 13pt; }
-  .analyte-card { margin-bottom: 0; }
+  .analyte-card { margin-bottom: 0; grid-template-columns: 1.4fr 1fr 1fr 1fr; }
+  .analyte-card .cell { border-right: 1px solid var(--rule); border-bottom: none; }
+  .analyte-card .cell:nth-child(even) { border-left: none; }
+  .analyte-card .cell:last-child { border-right: none; }
   .analyte-card .cell { padding: 6px 10px; }
   .analyte-card .cell-label { font-size: 7.5pt; margin-bottom: 3px; }
   .analyte-card .cell-value { font-size: 12pt; }
@@ -1173,7 +1178,7 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
     color: #000 !important;
     border-bottom: 1px solid #000;
     height: auto !important;
-    padding: 4px 8px !important;
+    padding: 3px 8px !important;
     font-size: 7.5pt;
     letter-spacing: 0.12em;
   }
@@ -1181,13 +1186,15 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
   body .table .idx-cell { height: auto !important; padding: 3px 0; font-size: 8pt; }
   .table tbody tr.has-input td.idx-cell { background: none; }
   .table .input-cell { width: auto; }
-  .table .diff-cell { padding: 3px 8px; font-size: 9pt; }
-  .table .verdict-cell { padding: 3px 8px; font-size: 8pt; }
+  .table tbody td { padding-top: 3px; padding-bottom: 3px; font-size: 10.5px; line-height: 1.25; }
+  .table .diff-cell { padding: 3px 8px; font-size: 10.5px; line-height: 1.25; }
+  .table .verdict-cell { padding: 3px 8px; font-size: 8pt; line-height: 1.25; }
   .print-val {
     display: block;
     padding: 3px 8px;
     font-family: var(--mono);
-    font-size: 9pt;
+    font-size: 10.5px;
+    line-height: 1.25;
     color: #000;
   }
   .print-val.print-num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -1201,7 +1208,7 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
 
   /* Verdict */
   .verdict-banner {
-    margin-top: 14px;
+    margin-top: 10px;
     padding: 10px 16px 10px 20px;
     gap: 18px;
     border: 1.5px solid #000;
@@ -1224,7 +1231,7 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 0.5in;
-    margin-top: 0.35in;
+    margin-top: 12px;
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -1240,7 +1247,7 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
 
   /* Footer */
   .print-footer {
-    margin-top: 0.25in;
+    margin-top: 12px;
     padding-top: 4px;
     border-top: 1px solid #000;
     font-family: var(--mono);
