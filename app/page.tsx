@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { QUANTITATIVE_ANALYTES, evaluate, type Analyte } from "./tea-data";
+import { TEA_DATA, evaluate, type Analyte } from "./tea-data";
 import { Masthead } from "./_components/Masthead";
 import { Strip } from "./_components/Strip";
 import { Picker } from "./_components/Picker";
@@ -10,11 +10,18 @@ import { SectionHeader } from "./_components/SectionHeader";
 import { DataTable } from "./_components/DataTable";
 import { TableActions } from "./_components/TableActions";
 import { VerdictBanner } from "./_components/VerdictBanner";
+import { QualTable } from "./_components/QualTable";
+import { QualVerdictBanner } from "./_components/QualVerdictBanner";
 import { EmptyState } from "./_components/EmptyState";
 import { Colophon } from "./_components/Colophon";
 import { TweaksPanel } from "./_components/TweaksPanel";
 import { demoValuesFor } from "./_components/utils";
 import type { Row, Result } from "./_components/types";
+import {
+  emptyQualRows,
+  summarizeQualitative,
+  type QualRow,
+} from "./qualitative";
 
 const ROW_COUNT = 10;
 const EMPTY_ROWS = () =>
@@ -28,6 +35,7 @@ export default function Page() {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [rows, setRows] = useState<Row[]>(EMPTY_ROWS);
+  const [qualRows, setQualRows] = useState<QualRow[]>(emptyQualRows);
 
   // Tweaks
   const [theme, setTheme] = useState("paper");
@@ -78,9 +86,9 @@ export default function Page() {
 
   // Derived: filtered analytes
   const filtered = useMemo(() => {
-    if (!search) return QUANTITATIVE_ANALYTES;
+    if (!search) return TEA_DATA;
     const s = search.toLowerCase();
-    return QUANTITATIVE_ANALYTES.filter(
+    return TEA_DATA.filter(
       (a) =>
         a.name.toLowerCase().includes(s) ||
         a.instrument.toLowerCase().includes(s) ||
@@ -120,6 +128,13 @@ export default function Page() {
     });
   }, [rows, selected]);
 
+  const isQual = selected?.criterion === "Qualitative";
+
+  const qualSummary = useMemo(
+    () => (isQual ? summarizeQualitative(qualRows) : null),
+    [isQual, qualRows]
+  );
+
   // Derived: summary with worst drift
   const summary = useMemo(() => {
     const valid = results.filter((r): r is Result => r !== null);
@@ -147,6 +162,7 @@ export default function Page() {
     setSelected(null);
     setSearch("");
     setRows(EMPTY_ROWS());
+    setQualRows(emptyQualRows());
     inputRef.current?.focus();
   };
 
@@ -158,7 +174,24 @@ export default function Page() {
     });
   };
 
+  const updateQualRow = (i: number, patch: Partial<QualRow>) => {
+    setQualRows((prev) => {
+      const copy = [...prev];
+      copy[i] = { ...copy[i], ...patch };
+      return copy;
+    });
+  };
+
   const onDemo = () => {
+    if (isQual) {
+      const demo = emptyQualRows();
+      demo[0] = { kind: "QC", old: "NEG", new: "NEG" };
+      demo[1] = { kind: "QC", old: "POS", new: "POS" };
+      demo[2] = { kind: "Patient", old: "NEG", new: "NEG" };
+      demo[3] = { kind: "Patient", old: "POS", new: "POS" };
+      setQualRows(demo);
+      return;
+    }
     if (selected) {
       const demo = demoValuesFor(selected);
       setRows(
@@ -169,7 +202,8 @@ export default function Page() {
     }
   };
 
-  const onClearRows = () => setRows(EMPTY_ROWS());
+  const onClearRows = () =>
+    isQual ? setQualRows(emptyQualRows()) : setRows(EMPTY_ROWS());
 
   // Keyboard nav for picker
   const onKey = useCallback(
@@ -265,36 +299,71 @@ export default function Page() {
         <>
           <AnalyteCard analyte={selected} />
 
-          <SectionHeader
-            num="03"
-            title="Paired Values"
-            helper={
-              <>
-                Enter <kbd>old</kbd> and <kbd>new</kbd> lot results. Press{" "}
-                <kbd>Tab</kbd> to advance.
-              </>
-            }
-          />
+          {isQual ? (
+            <>
+              <SectionHeader
+                num="03"
+                title="Paired Results"
+                helper={
+                  <>
+                    Enter the old and new lot call for each QC level and
+                    patient sample.
+                  </>
+                }
+              />
 
-          <DataTable
-            rows={rows}
-            results={results}
-            analyte={selected}
-            updateRow={updateRow}
-          />
+              <QualTable rows={qualRows} updateRow={updateQualRow} />
 
-          <TableActions
-            onDemo={onDemo}
-            onClear={onClearRows}
-            count={results.filter(Boolean).length}
-          />
+              <TableActions
+                onDemo={onDemo}
+                onClear={onClearRows}
+                count={
+                  qualRows.filter((r) => r.old !== "" && r.new !== "").length
+                }
+              />
 
-          {summary && (
-            <VerdictBanner
-              key={`${summary.overall}-${summary.total}`}
-              summary={summary}
-              showSig={showSig}
+              {qualSummary && (
+                <QualVerdictBanner
+                  key={`${qualSummary.overall}-${qualSummary.total}`}
+                  summary={qualSummary}
+                  showSig={showSig}
+                />
+              )}
+            </>
+          ) : (
+            <>
+            <SectionHeader
+              num="03"
+              title="Paired Values"
+              helper={
+                <>
+                  Enter <kbd>old</kbd> and <kbd>new</kbd> lot results. Press{" "}
+                  <kbd>Tab</kbd> to advance.
+                </>
+              }
             />
+
+            <DataTable
+              rows={rows}
+              results={results}
+              analyte={selected}
+              updateRow={updateRow}
+            />
+
+            <TableActions
+              onDemo={onDemo}
+              onClear={onClearRows}
+              count={results.filter(Boolean).length}
+            />
+
+            {summary && (
+              <VerdictBanner
+                key={`${summary.overall}-${summary.total}`}
+                summary={summary}
+                showSig={showSig}
+              />
+            )}
+            </>
           )}
         </>
       ) : (

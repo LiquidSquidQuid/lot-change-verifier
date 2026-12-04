@@ -515,6 +515,25 @@ body::before {
 }
 .cell-input::placeholder { color: var(--ink-4); font-weight: 300; }
 
+.cell-select {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 14px;
+  padding: 12px 14px;
+  color: var(--ink);
+  height: 44px;
+  appearance: none;
+  cursor: pointer;
+  text-align: left;
+}
+.cell-select:focus {
+  background: #FAF6E8;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
 .table .input-cell { border-right: 1px solid var(--rule-soft); padding: 0; width: 22%; }
 .table .diff-cell {
   text-align: right;

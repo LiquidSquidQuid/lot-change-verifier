@@ -1,0 +1,96 @@
+import type { QualRow, QualCall, QualKind } from "../qualitative";
+
+interface QualTableProps {
+  rows: QualRow[];
+  updateRow: (i: number, patch: Partial<QualRow>) => void;
+}
+
+function CallOptions() {
+  return (
+    <>
+      <option value="">—</option>
+      <option value="POS">Positive / Reactive</option>
+      <option value="NEG">Negative / Nonreactive</option>
+    </>
+  );
+}
+
+export function QualTable({ rows, updateRow }: QualTableProps) {
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <thead>
+          <tr>
+            <th style={{ width: 38 }}>#</th>
+            <th>Sample</th>
+            <th>Old lot</th>
+            <th>New lot</th>
+            <th className="center" style={{ width: 96 }}>
+              Result
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const both = r.old !== "" && r.new !== "";
+            const agree = both && r.old === r.new;
+            const n = i + 1;
+            return (
+              <tr
+                key={i}
+                className={r.old !== "" || r.new !== "" ? "has-input" : ""}
+              >
+                <td className="idx-cell">{String(n).padStart(2, "0")}</td>
+                <td className="input-cell">
+                  <select
+                    className="cell-select"
+                    value={r.kind}
+                    aria-label={`Sample type row ${n}`}
+                    onChange={(e) =>
+                      updateRow(i, { kind: e.target.value as QualKind })
+                    }
+                  >
+                    <option value="Patient">Patient</option>
+                    <option value="QC">QC</option>
+                  </select>
+                </td>
+                <td className="input-cell">
+                  <select
+                    className="cell-select"
+                    value={r.old}
+                    aria-label={`Old lot result row ${n}`}
+                    onChange={(e) =>
+                      updateRow(i, { old: e.target.value as QualCall })
+                    }
+                  >
+                    <CallOptions />
+                  </select>
+                </td>
+                <td className="input-cell">
+                  <select
+                    className="cell-select"
+                    value={r.new}
+                    aria-label={`New lot result row ${n}`}
+                    onChange={(e) =>
+                      updateRow(i, { new: e.target.value as QualCall })
+                    }
+                  >
+                    <CallOptions />
+                  </select>
+                </td>
+                <td
+                  className={
+                    "verdict-cell" +
+                    (both ? (agree ? " pass" : " fail") : "")
+                  }
+                >
+                  {both ? (agree ? "Agree" : "Disagree") : ""}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

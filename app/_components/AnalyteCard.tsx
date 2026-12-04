@@ -31,6 +31,8 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
       <>—</>
     );
 
+  const isQual = analyte.criterion === "Qualitative";
+
   return (
     <>
       <SectionHeader
@@ -49,21 +51,40 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
           </div>
         </div>
         <div className="cell">
-          <div className="cell-label">Total Allowable Error</div>
-          <div className="cell-value">{tolerance}</div>
+          <div className="cell-label">
+            {isQual ? "Acceptance" : "Total Allowable Error"}
+          </div>
+          <div className="cell-value">
+            {isQual ? (
+              <>
+                Agreement
+                <span className="sub">Every pair must match</span>
+              </>
+            ) : (
+              tolerance
+            )}
+          </div>
         </div>
         <div className="cell">
           <div className="cell-label">Decision Rule</div>
           <div className="cell-value">
-            {analyte.criterion.split(" ")[0]}
-            <span className="sub">{analyte.criterion}</span>
+            {isQual ? "Qualitative" : analyte.criterion.split(" ")[0]}
+            <span className="sub">
+              {isQual
+                ? "At least 1 positive and 1 negative"
+                : analyte.criterion}
+            </span>
           </div>
         </div>
         <div className="cell">
           <div className="cell-label">QC Levels</div>
           <div className="cell-value">
             {analyte.qcLevels}
-            <span className="sub">Reporting units: {analyte.units}</span>
+            <span className="sub">
+              {isQual
+                ? "Result: positive / negative"
+                : `Reporting units: ${analyte.units}`}
+            </span>
           </div>
         </div>
       </div>

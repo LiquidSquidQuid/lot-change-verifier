@@ -2,8 +2,9 @@
 
 Internal tool for reagent lot-change verification. Enter paired old-lot and
 new-lot results for an analyte and the app checks each pair against the
-analyte's total allowable error (TEa). Only quantitative analytes are
-listed; qualitative assays are verified by category agreement on the form.
+analyte's total allowable error (TEa). Numeric analytes are checked against
+TEa; qualitative assays are checked by positive/negative agreement (one
+positive and one negative sample are needed).
 
 ## TEa data
 

@@ -1,4 +1,4 @@
-import { TEA_VERSION, QUANTITATIVE_ANALYTES } from "../tea-data";
+import { TEA_VERSION, TOTAL_ANALYTES, QUANTITATIVE_ANALYTES } from "../tea-data";
 
 interface StripProps {
   onClear: () => void;
@@ -10,7 +10,7 @@ export function Strip({ onClear, hasData }: StripProps) {
     <div className="strip">
       <div>
         <span className="dot" />
-        System Online · TEa Reference Database v{TEA_VERSION} Loaded · {QUANTITATIVE_ANALYTES.length} Quantitative Analytes
+        System Online · TEa Reference Database v{TEA_VERSION} Loaded · {TOTAL_ANALYTES} Analytes · {QUANTITATIVE_ANALYTES.length} Quantitative · {TOTAL_ANALYTES - QUANTITATIVE_ANALYTES.length} Qualitative
       </div>
       <button className="btn-clear" onClick={onClear} disabled={!hasData}>
         Clear Session
