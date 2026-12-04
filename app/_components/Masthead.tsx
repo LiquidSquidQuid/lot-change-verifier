@@ -1,4 +1,5 @@
 import { todayString } from "./utils";
+import { TEA_VERSION } from "../tea-data";
 
 export function Masthead() {
   return (
@@ -15,11 +16,11 @@ export function Masthead() {
       <div className="meta">
         <div className="meta-item">
           <span>Standard</span>
-          <span>TEa v3.2</span>
+          <span>TEa v{TEA_VERSION}</span>
         </div>
         <div className="meta-item">
           <span>Regulation</span>
-          <span>CLIA 2024</span>
+          <span>42 CFR 493</span>
         </div>
         <div className="meta-item">
           <span>Today</span>

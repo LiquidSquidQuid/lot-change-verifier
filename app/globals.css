@@ -416,6 +416,37 @@ body::before {
   .analyte-card .cell { border-right: none; border-bottom: 1px solid var(--rule); }
   .analyte-card .cell:nth-child(even) { border-left: 1px solid var(--rule); }
 }
+.analyte-card.has-basis { margin-bottom: 0; }
+.analyte-basis {
+  border: 1px solid var(--ink);
+  border-top: none;
+  background: var(--paper);
+  padding: 12px 20px 14px;
+  margin-bottom: 44px;
+}
+.analyte-basis.is-provisional { background: var(--review-soft); }
+.analyte-basis .basis-label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-bottom: 6px;
+}
+.analyte-basis .basis-text {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.analyte-basis .basis-flag {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--review);
+  margin-top: 8px;
+}
 
 /* === DATA TABLE === */
 .table-wrap { margin-bottom: 24px; }

@@ -1,5 +1,6 @@
 import type { Analyte } from "./types";
 import { SectionHeader } from "./SectionHeader";
+import { TEA_VERSION } from "../tea-data";
 
 interface AnalyteCardProps {
   analyte: Analyte;
@@ -35,9 +36,9 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
       <SectionHeader
         num="02"
         title="Acceptance Criteria"
-        helper={<>Per CLIA TEa Reference v3.2</>}
+        helper={<>Per TEa Reference Database v{TEA_VERSION}</>}
       />
-      <div className="analyte-card">
+      <div className="analyte-card has-basis">
         <div className="cell">
           <div className="cell-label">Analyte</div>
           <div className="cell-value">
@@ -65,6 +66,17 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
             <span className="sub">Reporting units: {analyte.units}</span>
           </div>
         </div>
+      </div>
+      <div className={"analyte-basis" + (analyte.provisional ? " is-provisional" : "")}>
+        <div className="basis-label">TEa basis</div>
+        <div className="basis-text">
+          {analyte.source || "Not yet documented in the TEa database"}
+        </div>
+        {analyte.provisional && (
+          <div className="basis-flag">
+            Provisional limit · pending Laboratory Medical Director ratification
+          </div>
+        )}
       </div>
     </>
   );
