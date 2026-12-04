@@ -1223,7 +1223,7 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
     print-color-adjust: exact;
   }
   .verdict-stamp { font-size: 30pt; }
-  .verdict-stamp .small { font-size: 7.5pt; letter-spacing: 0.12em; margin-top: 6px; color: #000; }
+  .verdict-stamp .small { font-size: 7.5pt; letter-spacing: 0.12em; margin-top: 6px; color: #000; line-height: 1.4; }
   /* one row in print: the narrow-screen stacking rule would otherwise apply */
   .verdict-banner { grid-template-columns: auto 1fr !important; align-items: center; gap: 24px; padding: 10px 16px 10px 20px; }
   .verdict-stamp { font-size: 24pt !important; }
