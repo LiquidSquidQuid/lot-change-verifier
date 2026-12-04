@@ -1,5 +1,5 @@
 import type { Analyte, Row, Result } from "./types";
-import { fmtPct, fmtNum } from "./utils";
+import { fmtPct, fmtNum, fmtRange } from "./utils";
 import { parseNum, isInvalidEntry, allowedRange, parsePaste } from "../entry";
 
 interface DataTableProps {
@@ -95,6 +95,7 @@ export function DataTable({
                     {...(i === 0 ? { "data-first-cell": "" } : {})}
                     placeholder="—"
                   />
+                  <span className="print-only print-val print-num">{r.old}</span>
                 </td>
                 <td className="input-cell">
                   <input
@@ -109,9 +110,10 @@ export function DataTable({
                     data-cell={`new-${i}`}
                     placeholder="—"
                   />
+                  <span className="print-only print-val print-num">{r.new}</span>
                 </td>
                 <td className="diff-cell range">
-                  {range ? `${fmtNum(range.lo)} – ${fmtNum(range.hi)}` : ""}
+                  {range ? fmtRange(range.lo, range.hi, oldNum ?? undefined) : ""}
                 </td>
                 <td className={"diff-cell" + (pctOver ? " over" : "")}>
                   {res ? fmtPct(res.pctDiff) : ""}

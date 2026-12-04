@@ -15,6 +15,12 @@ function CallOptions() {
   );
 }
 
+const CALL_LABEL: Record<QualCall, string> = {
+  "": "—",
+  POS: "Positive / Reactive",
+  NEG: "Negative / Nonreactive",
+};
+
 export function QualTable({ rows, updateRow }: QualTableProps) {
   return (
     <div className="table-wrap">
@@ -53,6 +59,7 @@ export function QualTable({ rows, updateRow }: QualTableProps) {
                     <option value="Patient">Patient</option>
                     <option value="QC">QC</option>
                   </select>
+                  <span className="print-only print-val">{r.kind}</span>
                 </td>
                 <td className="input-cell">
                   <select
@@ -66,6 +73,7 @@ export function QualTable({ rows, updateRow }: QualTableProps) {
                   >
                     <CallOptions />
                   </select>
+                  <span className="print-only print-val">{CALL_LABEL[r.old]}</span>
                 </td>
                 <td className="input-cell">
                   <select
@@ -78,6 +86,7 @@ export function QualTable({ rows, updateRow }: QualTableProps) {
                   >
                     <CallOptions />
                   </select>
+                  <span className="print-only print-val">{CALL_LABEL[r.new]}</span>
                 </td>
                 <td
                   className={

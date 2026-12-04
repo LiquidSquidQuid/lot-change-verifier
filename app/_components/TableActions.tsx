@@ -3,6 +3,7 @@ interface TableActionsProps {
   onAddRow: () => void;
   count: number;
   rowCount: number;
+  onPrint: () => void;
 }
 
 export function TableActions({
@@ -10,6 +11,7 @@ export function TableActions({
   onAddRow,
   count,
   rowCount,
+  onPrint,
 }: TableActionsProps) {
   return (
     <div className="table-actions">
@@ -25,7 +27,7 @@ export function TableActions({
         <button className="link-btn" onClick={onClear}>
           Clear rows
         </button>
-        <button className="link-btn" onClick={() => window.print()}>
+        <button className="link-btn" onClick={onPrint}>
           Print / Export
         </button>
       </div>

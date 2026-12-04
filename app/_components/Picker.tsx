@@ -44,7 +44,7 @@ export const Picker = forwardRef<HTMLInputElement, PickerProps>(
     }, [activeIdx]);
 
     return (
-      <section style={{ marginBottom: 8 }}>
+      <section className="picker-section" style={{ marginBottom: 8 }}>
         <SectionHeader
           num="01"
           title={selected ? "Selected Analyte" : "Choose an Analyte"}

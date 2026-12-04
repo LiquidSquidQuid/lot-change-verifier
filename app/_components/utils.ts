@@ -16,6 +16,24 @@ export function fmtNum(v: number | null | undefined): string {
   return v.toFixed(3);
 }
 
+// Allowed-range label: both ends share one decimal count, chosen from |hi|.
+// When the old value is non-negative (a concentration), a negative lower
+// bound is meaningless and is clamped to 0.
+export function fmtRange(lo: number, hi: number, old?: number): string {
+  if (!isFinite(lo) || !isFinite(hi)) return "—";
+  const abs = Math.abs(hi);
+  const d = abs >= 1000 ? 0 : abs >= 100 ? 1 : abs >= 1 ? 2 : 3;
+  const low = old != null && old >= 0 && lo < 0 ? 0 : lo;
+  return `${low.toFixed(d)} – ${hi.toFixed(d)}`;
+}
+
+// Today's date in local time as YYYY-MM-DD (the value format of <input type="date">).
+export function todayISO(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 export function highlightMatch(
   name: string,
   query: string

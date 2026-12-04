@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { flushSync } from "react-dom";
 import { TEA_DATA, evaluate, type Analyte } from "./tea-data";
 import { Masthead } from "./_components/Masthead";
 import { Strip } from "./_components/Strip";
@@ -15,8 +16,19 @@ import { QualVerdictBanner } from "./_components/QualVerdictBanner";
 import { EmptyState } from "./_components/EmptyState";
 import { Colophon } from "./_components/Colophon";
 import { TweaksPanel } from "./_components/TweaksPanel";
-import { demoValuesFor } from "./_components/utils";
-import { parseNum, MAX_ROWS } from "./entry";
+import {
+  StudyDetails,
+  PrintStudyLine,
+  INSTRUMENTS,
+  type StudyInfo,
+} from "./_components/StudyDetails";
+import {
+  PrintDemoBand,
+  PrintSignature,
+  PrintFooter,
+} from "./_components/PrintRecord";
+import { demoValuesFor, todayISO } from "./_components/utils";
+import { parseNum, isInvalidEntry, MAX_ROWS } from "./entry";
 import type { Row, Result } from "./_components/types";
 import {
   emptyQualRows,
@@ -30,6 +42,96 @@ const EMPTY_ROWS = () =>
     .fill(null)
     .map(() => ({ old: "", new: "" }));
 
+const emptyStudy = (): StudyInfo => ({
+  oldLot: "",
+  newLot: "",
+  instrument: "",
+  performedBy: "",
+  date: todayISO(),
+});
+
+// === Session persistence ===
+const SESSION_KEY = "lcv-session";
+
+interface SavedSession {
+  analyte: Analyte;
+  rows: Row[];
+  qualRows: QualRow[];
+  study: StudyInfo;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+
+// Returns null for anything missing, stale or malformed.
+function parseSession(raw: string | null): SavedSession | null {
+  if (!raw) return null;
+  let d: unknown;
+  try {
+    d = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isObj(d) || d.v !== 1 || !isStr(d.analyte)) return null;
+  const analyte = TEA_DATA.find((a) => a.name === d.analyte);
+  if (!analyte) return null;
+
+  const rawRows = d.rows;
+  if (
+    !Array.isArray(rawRows) ||
+    rawRows.length < 1 ||
+    rawRows.length > MAX_ROWS ||
+    !rawRows.every((r) => isObj(r) && isStr(r.old) && isStr(r.new))
+  )
+    return null;
+  const rows: Row[] = rawRows.map((r) => ({ old: r.old, new: r.new }));
+
+  const calls = ["", "POS", "NEG"];
+  const rawQual = d.qualRows;
+  if (
+    !Array.isArray(rawQual) ||
+    rawQual.length < 1 ||
+    rawQual.length > MAX_ROWS ||
+    !rawQual.every(
+      (r) =>
+        isObj(r) &&
+        (r.kind === "Patient" || r.kind === "QC") &&
+        isStr(r.old) &&
+        calls.includes(r.old) &&
+        isStr(r.new) &&
+        calls.includes(r.new)
+    )
+  )
+    return null;
+  const qualRows = rawQual.map((r) => ({
+    kind: r.kind,
+    old: r.old,
+    new: r.new,
+  })) as QualRow[];
+
+  const st = d.study;
+  if (
+    !isObj(st) ||
+    !isStr(st.oldLot) ||
+    !isStr(st.newLot) ||
+    !isStr(st.instrument) ||
+    !isStr(st.performedBy) ||
+    !isStr(st.date)
+  )
+    return null;
+  const study: StudyInfo = {
+    oldLot: st.oldLot,
+    newLot: st.newLot,
+    instrument: (INSTRUMENTS as readonly string[]).includes(st.instrument)
+      ? st.instrument
+      : "",
+    performedBy: st.performedBy,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(st.date) ? st.date : todayISO(),
+  };
+  return { analyte, rows, qualRows, study };
+}
+
 export default function Page() {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Analyte | null>(null);
@@ -38,6 +140,12 @@ export default function Page() {
   const [rows, setRows] = useState<Row[]>(EMPTY_ROWS);
   const [qualRows, setQualRows] = useState<QualRow[]>(emptyQualRows);
   const [isDemo, setIsDemo] = useState(false);
+  const [study, setStudy] = useState<StudyInfo>(emptyStudy);
+  const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [printedAt, setPrintedAt] = useState<string | null>(null);
+  // Set when a saved session is restored so the analyte-change focus effect
+  // does not move focus into the table on page load.
+  const skipFocusRef = useRef(false);
 
   // Tweaks
   const [theme, setTheme] = useState("paper");
@@ -62,6 +170,73 @@ export default function Page() {
       // ignore
     }
   }, []);
+
+  // Restore the saved session once after hydration
+  useEffect(() => {
+    try {
+      const saved = parseSession(localStorage.getItem(SESSION_KEY));
+      if (saved) {
+        skipFocusRef.current = true;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore of the saved session after hydration
+        setSelected(saved.analyte);
+        setSearch(saved.analyte.name);
+        setRows(saved.rows);
+        setQualRows(saved.qualRows);
+        setStudy(saved.study);
+      } else {
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } catch {
+      // ignore (storage unavailable)
+    }
+    setSessionLoaded(true);
+  }, []);
+
+  // Persist the session (not while demo data is showing)
+  useEffect(() => {
+    if (!sessionLoaded || isDemo) return;
+    try {
+      if (!selected) {
+        localStorage.removeItem(SESSION_KEY);
+      } else {
+        localStorage.setItem(
+          SESSION_KEY,
+          JSON.stringify({
+            v: 1,
+            analyte: selected.name,
+            rows,
+            qualRows,
+            study,
+          })
+        );
+      }
+    } catch {
+      // ignore (storage full or unavailable)
+    }
+  }, [sessionLoaded, isDemo, selected, rows, qualRows, study]);
+
+  // Stamp the print time just before printing (Ctrl/Cmd+P or the button)
+  const stampPrintTime = useCallback(() => {
+    flushSync(() =>
+      setPrintedAt(
+        new Date().toLocaleString("en-US", {
+          year: "numeric",
+          month: "short",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      )
+    );
+  }, []);
+  useEffect(() => {
+    window.addEventListener("beforeprint", stampPrintTime);
+    return () => window.removeEventListener("beforeprint", stampPrintTime);
+  }, [stampPrintTime]);
+  const onPrint = () => {
+    stampPrintTime();
+    window.print();
+  };
 
   // Persist tweaks
   useEffect(() => {
@@ -138,6 +313,17 @@ export default function Page() {
     [isQual, qualRows]
   );
 
+  // Rows that cannot be evaluated: a non-numeric entry, or only one side filled
+  const { unread, incomplete } = useMemo(() => {
+    let unread = 0;
+    let incomplete = 0;
+    rows.forEach((r) => {
+      if (isInvalidEntry(r.old) || isInvalidEntry(r.new)) unread++;
+      else if ((r.old.trim() === "") !== (r.new.trim() === "")) incomplete++;
+    });
+    return { unread, incomplete };
+  }, [rows]);
+
   // Derived: summary with worst drift
   const summary = useMemo(() => {
     const valid = results.filter((r): r is Result => r !== null);
@@ -173,8 +359,12 @@ export default function Page() {
   const selectedName = selected?.name;
   // Focus the first entry control once an analyte is chosen
   useEffect(() => {
-    if (selectedName)
-      document.querySelector<HTMLElement>("[data-first-cell]")?.focus();
+    if (!selectedName) return;
+    if (skipFocusRef.current) {
+      skipFocusRef.current = false;
+      return;
+    }
+    document.querySelector<HTMLElement>("[data-first-cell]")?.focus();
   }, [selectedName]);
 
   const clearAll = () => {
@@ -184,8 +374,17 @@ export default function Page() {
     setQualRows(emptyQualRows());
     setIsDemo(false);
     setActiveIdx(0);
+    setStudy(emptyStudy());
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // ignore
+    }
     inputRef.current?.focus();
   };
+
+  const updateStudy = (patch: Partial<StudyInfo>) =>
+    setStudy((prev) => ({ ...prev, ...patch }));
 
   const updateRow = (i: number, field: "old" | "new", val: string) => {
     setIsDemo(false);
@@ -333,6 +532,7 @@ export default function Page() {
 
   return (
     <div className="page">
+      {isDemo && <PrintDemoBand />}
       <Masthead />
       <Strip onClear={clearAll} hasData={selected != null} />
 
@@ -366,12 +566,14 @@ export default function Page() {
 
       {selected ? (
         <>
+          <StudyDetails study={study} onChange={updateStudy} />
+          <PrintStudyLine analyte={selected} study={study} />
           <AnalyteCard analyte={selected} />
 
           {isQual ? (
             <>
               <SectionHeader
-                num="03"
+                num="04"
                 title="Paired Results"
                 helper={
                   <>
@@ -393,6 +595,7 @@ export default function Page() {
                 onClear={onClearRows}
                 onAddRow={addRow}
                 rowCount={qualRows.length}
+                onPrint={onPrint}
                 count={
                   qualRows.filter((r) => r.old !== "" && r.new !== "").length
                 }
@@ -410,7 +613,7 @@ export default function Page() {
           ) : (
             <>
             <SectionHeader
-              num="03"
+              num="04"
               title="Paired Values"
               helper={
                 <>
@@ -438,25 +641,31 @@ export default function Page() {
               onClear={onClearRows}
               onAddRow={addRow}
               rowCount={rows.length}
+              onPrint={onPrint}
               count={results.filter(Boolean).length}
             />
 
-            {summary && (
+            {(summary || unread + incomplete > 0) && (
               <VerdictBanner
-                key={`${summary.overall}-${summary.total}`}
+                key={`${summary?.overall ?? "NONE"}-${summary?.total ?? 0}-${unread + incomplete > 0 ? "unchecked" : "ok"}`}
                 summary={summary}
                 showSig={showSig}
                 demo={isDemo}
+                unread={unread}
+                incomplete={incomplete}
               />
             )}
             </>
           )}
+
+          <PrintSignature />
         </>
       ) : (
         <EmptyState />
       )}
 
       <Colophon />
+      <PrintFooter printedAt={printedAt} />
 
       <TweaksPanel
         theme={theme}

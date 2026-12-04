@@ -36,7 +36,7 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
   return (
     <>
       <SectionHeader
-        num="02"
+        num="03"
         title="Acceptance Criteria"
         helper={<>Per TEa Reference Database v{TEA_VERSION}</>}
       />
