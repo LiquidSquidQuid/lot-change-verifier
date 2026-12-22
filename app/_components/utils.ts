@@ -90,8 +90,10 @@ export function demoValuesFor(
     "Hemoglobin A1c": 5.6,
     "Vitamin D, 25-OH": 32,
   };
-  const base =
+  let base =
     baseMap[a.name] ?? (a.teaFixed ? Math.max(5, a.teaFixed * 8) : 50);
+  // Keep demo values inside the reportable range.
+  if (a.highLimit != null && base * 1.5 > a.highLimit) base = a.highLimit / 2;
 
   const seed = a.name.length * 7;
   const rng = (i: number) => {

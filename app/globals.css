@@ -428,6 +428,11 @@ body::before {
   padding: 12px 20px 14px;
   margin-bottom: 44px;
 }
+.analyte-basis .basis-item + .basis-item {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--rule);
+}
 .analyte-basis.is-provisional { background: var(--review-soft); }
 .analyte-basis .basis-label {
   font-family: var(--mono);
@@ -676,6 +681,7 @@ body.density-roomy .cell-select { font-size: 15px; padding: 14px 16px; }
   color: var(--ink-3);
   margin-top: 8px;
   font-weight: 400;
+  line-height: 1.55;
 }
 .verdict-meta {
   display: grid;
@@ -959,7 +965,10 @@ body.theme-ink .cell-input:focus { background: var(--paper-2); }
 
 .picker-field .pre { position: static; flex: none; }
 .cell-input.invalid { box-shadow: inset 0 0 0 1.5px var(--fail); color: var(--fail); }
-.verdict-cell.warn { color: var(--review); }
+.table .verdict-cell.warn { color: var(--review); }
+.table .verdict-cell.excluded { color: var(--ink-2); }
+.table .verdict-cell.warn,
+.table .verdict-cell.excluded { padding-left: 8px; padding-right: 8px; letter-spacing: 0.08em; white-space: nowrap; }
 .diff-cell.range { color: var(--ink-2); white-space: nowrap; }
 .demo-band {
   font-family: var(--mono);
@@ -1159,11 +1168,17 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
   .analyte-card .cell:nth-child(even) { border-left: none; }
   .analyte-card .cell:last-child { border-right: none; }
   .analyte-card .cell { padding: 6px 10px; }
-  .analyte-card .cell-label { font-size: 7.5pt; margin-bottom: 3px; }
+  .analyte-card .cell-label { font-size: 7.5pt; margin-bottom: 3px; letter-spacing: 0.04em; }
   .analyte-card .cell-value { font-size: 12pt; }
-  .analyte-card .cell-value .sub { font-size: 7.5pt; margin-top: 2px; }
+  .analyte-card .cell-value .sub { font-size: 7.5pt; margin-top: 2px; letter-spacing: 0; }
   .analyte-card .cell-value .unit { font-size: 8pt; }
   .analyte-basis { padding: 5px 10px 6px; margin-bottom: 0; }
+  /* label and text on one line, so a 20-row study still fits one page */
+  .analyte-basis .basis-item { font-size: 8pt; line-height: 1.4; }
+  .analyte-basis .basis-item > .basis-label,
+  .analyte-basis .basis-item > .basis-text { display: inline; }
+  .analyte-basis .basis-item > .basis-label { margin-right: 8px; letter-spacing: 0.12em; }
+  .analyte-basis .basis-item + .basis-item { margin-top: 2px; padding-top: 0; border-top: none; }
   .analyte-basis.is-provisional { background: none; }
   .analyte-basis .basis-label { font-size: 7.5pt; margin-bottom: 2px; }
   .analyte-basis .basis-text { font-size: 8pt; line-height: 1.4; }
@@ -1181,20 +1196,21 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
     height: auto !important;
     padding: 3px 8px !important;
     font-size: 7.5pt;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
   }
   .table thead th .u { color: var(--ink-3); }
-  body .table .idx-cell { height: auto !important; padding: 3px 0; font-size: 8pt; }
+  body .table .idx-cell { height: auto !important; padding: 1.5px 0; font-size: 8pt; }
   .table tbody tr.has-input td.idx-cell { background: none; }
   .table tbody tr.is-qc .idx-cell { box-shadow: none; }
   .table tbody tr.is-qc td { font-weight: 600; }
   .table .input-cell { width: auto; }
-  .table tbody td { padding-top: 3px; padding-bottom: 3px; font-size: 10.5px; line-height: 1.25; }
-  .table .diff-cell { padding: 3px 8px; font-size: 10.5px; line-height: 1.25; }
-  .table .verdict-cell { padding: 3px 8px; font-size: 8pt; line-height: 1.25; }
+  .table tbody td { padding-top: 1.5px; padding-bottom: 1.5px; font-size: 10.5px; line-height: 1.25; }
+  .table .diff-cell { white-space: nowrap; padding: 1.5px 8px; font-size: 10.5px; line-height: 1.25; }
+  .table .verdict-cell { padding: 1.5px 8px; font-size: 8pt; line-height: 1.25; }
   .print-val {
     display: block;
-    padding: 3px 8px;
+    padding: 1.5px 8px;
     font-family: var(--mono);
     font-size: 10.5px;
     line-height: 1.25;
@@ -1211,8 +1227,8 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
 
   /* Verdict */
   .verdict-banner {
-    margin-top: 10px;
-    padding: 10px 16px 10px 20px;
+    margin-top: 8px;
+    padding: 7px 16px 7px 20px;
     gap: 18px;
     border: 1.5px solid #000;
     break-inside: avoid;
@@ -1223,12 +1239,12 @@ body.theme-ink .study-input:focus { background: var(--paper-2); }
     print-color-adjust: exact;
   }
   .verdict-stamp { font-size: 30pt; }
-  .verdict-stamp .small { font-size: 7.5pt; letter-spacing: 0.12em; margin-top: 6px; color: #000; line-height: 1.4; }
+  .verdict-stamp .small { font-size: 7.5pt; letter-spacing: 0.06em; margin-top: 6px; color: #000; line-height: 1.4; }
   /* one row in print: the narrow-screen stacking rule would otherwise apply */
-  .verdict-banner { grid-template-columns: auto 1fr !important; align-items: center; gap: 24px; padding: 10px 16px 10px 20px; }
+  .verdict-banner { grid-template-columns: auto 1fr !important; align-items: center; gap: 24px; padding: 7px 16px 7px 20px; }
   .verdict-stamp { font-size: 24pt !important; }
   .verdict-meta { grid-template-columns: repeat(4, 1fr) !important; gap: 12px; }
-  .verdict-meta .vm-label { font-size: 7.5pt; margin-bottom: 3px; }
+  .verdict-meta .vm-label { font-size: 7.5pt; margin-bottom: 3px; letter-spacing: 0.06em; }
   .verdict-meta .vm-value { font-size: 15pt; }
   .verdict-meta .vm-value .frac { font-size: 9pt; }
 

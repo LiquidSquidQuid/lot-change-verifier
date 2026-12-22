@@ -1,5 +1,10 @@
 import type { Analyte } from "../tea-data";
-import type { SampleKind, SampleLabel } from "../numeric";
+import type {
+  PairOutcome,
+  RangeSide,
+  SampleKind,
+  SampleLabel,
+} from "../numeric";
 
 export interface Row {
   sample: SampleLabel;
@@ -13,7 +18,9 @@ export interface Result {
   new: number;
   pctDiff: number;
   absDiff: number;
-  pass: boolean;
+  outcome: PairOutcome;
+  oldSide: RangeSide | null;
+  newSide: RangeSide | null;
   kind: SampleKind;
 }
 

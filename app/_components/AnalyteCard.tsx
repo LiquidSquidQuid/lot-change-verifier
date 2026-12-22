@@ -6,6 +6,14 @@ interface AnalyteCardProps {
   analyte: Analyte;
 }
 
+function reportableRange(a: Analyte): string | null {
+  const { lowLimit: lo, highLimit: hi, units } = a;
+  if (lo != null && hi != null) return `${lo} – ${hi} ${units}`;
+  if (lo != null) return `≥ ${lo} ${units}`;
+  if (hi != null) return `≤ ${hi} ${units}`;
+  return null;
+}
+
 export function AnalyteCard({ analyte }: AnalyteCardProps) {
   const teaPct = analyte.teaPct;
   const teaFixed = analyte.teaFixed;
@@ -32,6 +40,7 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
     );
 
   const isQual = analyte.criterion === "Qualitative";
+  const range = reportableRange(analyte);
 
   return (
     <>
@@ -89,13 +98,30 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
         </div>
       </div>
       <div className={"analyte-basis" + (analyte.provisional ? " is-provisional" : "")}>
-        <div className="basis-label">TEa basis</div>
-        <div className="basis-text">
-          {analyte.source || "Not yet documented in the TEa database"}
+        <div className="basis-item">
+          <div className="basis-label">TEa basis</div>
+          <div className="basis-text">
+            {analyte.source || "Not yet documented in the TEa database"}
+          </div>
+          {analyte.provisional && (
+            <div className="basis-flag">
+              Provisional limit · pending Laboratory Medical Director
+              ratification
+            </div>
+          )}
         </div>
-        {analyte.provisional && (
-          <div className="basis-flag">
-            Provisional limit · pending Laboratory Medical Director ratification
+        {!isQual && (
+          <div className="basis-item">
+            <div className="basis-label">Reportable range</div>
+            <div className="basis-text">
+              {range ? (
+                <>
+                  <strong>{range}</strong> · {analyte.limitSource}
+                </>
+              ) : (
+                "Not documented · out-of-range results are not screened"
+              )}
+            </div>
           </div>
         )}
       </div>

@@ -1,7 +1,24 @@
 import type { Analyte, Row, Result } from "./types";
 import { fmtPct, fmtNum, fmtRange } from "./utils";
-import { SAMPLE_OPTIONS, type SampleLabel } from "../numeric";
+import { SAMPLE_OPTIONS, rangeSide, type SampleLabel } from "../numeric";
 import { parseNum, isInvalidEntry, allowedRange, parsePaste } from "../entry";
+
+// Result label and cell style for an evaluated pair.
+function verdictFor(res: Result): { label: string; cls: string } {
+  switch (res.outcome) {
+    case "pass":
+      return { label: "Pass", cls: "pass" };
+    case "fail":
+      return { label: "Fail", cls: "fail" };
+    case "undetermined":
+      return { label: "Review", cls: "warn" };
+    case "excluded":
+      return {
+        label: res.oldSide === "above" ? "Above range" : "Below range",
+        cls: "excluded",
+      };
+  }
+}
 
 interface DataTableProps {
   rows: Row[];
@@ -73,13 +90,29 @@ export function DataTable({
             const oldNum = parseNum(r.old);
             const range =
               oldNum != null ? allowedRange(oldNum, analyte) : null;
+            const oldOut =
+              oldNum != null && rangeSide(oldNum, analyte) != null;
+            const verdict =
+              badOld || badNew
+                ? { label: "Check entry", cls: "warn" }
+                : res
+                  ? verdictFor(res)
+                  : { label: "", cls: "" };
+            // A difference from an out-of-range value is not a real number,
+            // so it is shown only where it explains a Fail.
+            const noDiff =
+              res != null &&
+              (res.oldSide != null || res.newSide != null) &&
+              res.outcome !== "fail";
             const hasInput = r.old !== "" || r.new !== "";
             const pctOver =
               res != null &&
+              !noDiff &&
               analyte.teaPct != null &&
               res.pctDiff > analyte.teaPct;
             const absOver =
               res != null &&
+              !noDiff &&
               analyte.teaFixed != null &&
               res.absDiff > analyte.teaFixed;
             return (
@@ -142,41 +175,24 @@ export function DataTable({
                   <span className="print-only print-val print-num">{r.new}</span>
                 </td>
                 <td className="diff-cell range">
-                  {range ? fmtRange(range.lo, range.hi, r.old) : ""}
+                  {oldOut ? "—" : range ? fmtRange(range.lo, range.hi, r.old) : ""}
                 </td>
                 <td className={"diff-cell" + (pctOver ? " over" : "")}>
-                  {res ? fmtPct(res.pctDiff) : ""}
-                  {res && analyte.teaPct != null && (
+                  {res ? (noDiff ? "—" : fmtPct(res.pctDiff)) : ""}
+                  {res && !noDiff && analyte.teaPct != null && (
                     <span className="compare">
                       / {fmtPct(analyte.teaPct, 0)}
                     </span>
                   )}
                 </td>
                 <td className={"diff-cell" + (absOver ? " over" : "")}>
-                  {res ? fmtNum(res.absDiff) : ""}
-                  {res && analyte.teaFixed != null && (
+                  {res ? (noDiff ? "—" : fmtNum(res.absDiff)) : ""}
+                  {res && !noDiff && analyte.teaFixed != null && (
                     <span className="compare">/ {analyte.teaFixed}</span>
                   )}
                 </td>
-                <td
-                  className={
-                    "verdict-cell " +
-                    (badOld || badNew
-                      ? "warn"
-                      : res
-                        ? res.pass
-                          ? "pass"
-                          : "fail"
-                        : "")
-                  }
-                >
-                  {badOld || badNew
-                    ? "Check entry"
-                    : res
-                      ? res.pass
-                        ? "Pass"
-                        : "Fail"
-                      : ""}
+                <td className={"verdict-cell " + verdict.cls}>
+                  {verdict.label}
                 </td>
               </tr>
             );

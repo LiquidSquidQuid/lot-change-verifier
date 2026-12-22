@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { flushSync } from "react-dom";
-import { TEA_DATA, evaluate, type Analyte } from "./tea-data";
+import { TEA_DATA, type Analyte } from "./tea-data";
 import { Masthead } from "./_components/Masthead";
 import { Strip } from "./_components/Strip";
 import { Picker } from "./_components/Picker";
@@ -38,6 +38,8 @@ import {
 import {
   SAMPLE_OPTIONS,
   defaultSample,
+  judgePair,
+  rangeSide,
   sampleKind,
   summarizeNumeric,
   type SampleLabel,
@@ -331,14 +333,15 @@ export default function Page() {
       const pctDiff =
         o !== 0 ? Math.abs((n - o) / o) : n === 0 ? 0 : 1;
       const absDiff = Math.abs(n - o);
-      const pass = evaluate(o, n, selected);
       return {
         idx: i,
         old: o,
         new: n,
         pctDiff,
         absDiff,
-        pass,
+        outcome: judgePair(o, n, selected),
+        oldSide: rangeSide(o, selected),
+        newSide: rangeSide(n, selected),
         kind: sampleKind(r.sample),
       };
     });
@@ -366,7 +369,12 @@ export default function Page() {
   const summary = useMemo(() => {
     const valid = results.filter((r): r is Result => r !== null);
     return summarizeNumeric(
-      valid.map(({ kind, pass, pctDiff }) => ({ kind, pass, pctDiff }))
+      valid.map(({ kind, outcome, pctDiff, oldSide }) => ({
+        kind,
+        outcome,
+        pctDiff,
+        oldSide,
+      }))
     );
   }, [results]);
 
