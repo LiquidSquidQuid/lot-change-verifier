@@ -11,9 +11,14 @@ export function Strip({ onClear, hasData }: StripProps) {
       <div>
         TEa Database v{TEA_VERSION} · {TOTAL_ANALYTES} analytes · {QUANTITATIVE_ANALYTES.length} numeric · {TOTAL_ANALYTES - QUANTITATIVE_ANALYTES.length} qualitative
       </div>
-      <button className="btn-clear" onClick={onClear} disabled={!hasData}>
-        Clear Session
-      </button>
+      <div className="strip-actions">
+        <a className="strip-link" href="/AMR_Chart.xlsx" download>
+          AMR chart (Excel)
+        </a>
+        <button className="btn-clear" onClick={onClear} disabled={!hasData}>
+          Clear Session
+        </button>
+      </div>
     </div>
   );
 }

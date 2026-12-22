@@ -156,6 +156,20 @@ body::before {
   vertical-align: middle;
   box-shadow: 0 0 0 3px var(--pass-soft);
 }
+.strip .strip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 20px;
+}
+.strip .strip-link {
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--ink);
+  padding-bottom: 2px;
+}
+.strip .strip-link:hover { border-bottom-width: 2px; padding-bottom: 1px; }
 .strip .btn-clear {
   appearance: none;
   background: transparent;
