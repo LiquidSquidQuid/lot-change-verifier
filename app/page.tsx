@@ -10,6 +10,7 @@ import { AnalyteCard } from "./_components/AnalyteCard";
 import { SectionHeader } from "./_components/SectionHeader";
 import { QcTable } from "./_components/QcTable";
 import { DataTable } from "./_components/DataTable";
+import { LevelTable } from "./_components/LevelTable";
 import { TableActions } from "./_components/TableActions";
 import { VerdictBanner } from "./_components/VerdictBanner";
 import { QualTable } from "./_components/QualTable";
@@ -29,8 +30,7 @@ import {
   PrintFooter,
 } from "./_components/PrintRecord";
 import { demoQcFor, demoValuesFor, todayISO } from "./_components/utils";
-import { parseNum, isInvalidEntry, MAX_ROWS } from "./entry";
-import type { Row, Result } from "./_components/types";
+import { isInvalidEntry, MAX_ROWS } from "./entry";
 import {
   emptyQualRows,
   summarizeQualitative,
@@ -40,22 +40,23 @@ import {
   QC_FIELDS,
   SAMPLE_OPTIONS,
   defaultSample,
+  emptyPatientRow,
   emptyQcRow,
+  evaluatePatients,
   evaluateQc,
-  judgePair,
+  isLevelChoice,
+  judgeLot,
   migratePairedRows,
-  rangeSide,
   sampleKind,
-  summarizeNumeric,
-  type NumericOutcome,
+  type PatientRow,
   type QcField,
   type QcRow,
   type SampleLabel,
 } from "./numeric";
 
 const ROW_COUNT = 10;
-const EMPTY_ROWS = (): Row[] =>
-  Array.from({ length: ROW_COUNT }, () => ({ old: "", new: "" }));
+const EMPTY_ROWS = (): PatientRow[] =>
+  Array.from({ length: ROW_COUNT }, emptyPatientRow);
 const EMPTY_QC_ROWS = (qcLevels: number): QcRow[] =>
   Array.from({ length: qcLevels }, emptyQcRow);
 const EMPTY_QUAL_ROWS = (qcLevels: number): QualRow[] =>
@@ -80,7 +81,7 @@ const SESSION_KEY = "lcv-session";
 interface SavedSession {
   analyte: Analyte;
   qcRows: QcRow[];
-  rows: Row[];
+  rows: PatientRow[];
   qualRows: QualRow[];
   study: StudyInfo;
 }
@@ -90,7 +91,8 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const isStr = (v: unknown): v is string => typeof v === "string";
 
 // Returns null for anything missing, stale or malformed. Version 1 sessions,
-// which kept QC in the paired rows, are converted.
+// which kept QC in the paired rows, are converted; version 2 had no patient
+// concentration level, so every row is on Auto.
 function parseSession(raw: string | null): SavedSession | null {
   if (!raw) return null;
   let d: unknown;
@@ -99,7 +101,7 @@ function parseSession(raw: string | null): SavedSession | null {
   } catch {
     return null;
   }
-  if (!isObj(d) || (d.v !== 1 && d.v !== 2) || !isStr(d.analyte)) return null;
+  if (!isObj(d) || (d.v !== 1 && d.v !== 2 && d.v !== 3) || !isStr(d.analyte)) return null;
   const analyte = TEA_DATA.find((a) => a.name === d.analyte);
   if (!analyte) return null;
 
@@ -111,7 +113,7 @@ function parseSession(raw: string | null): SavedSession | null {
     !rawRows.every((r) => isObj(r) && isStr(r.old) && isStr(r.new))
   )
     return null;
-  let rows: Row[];
+  let rows: PatientRow[];
   let qcRows: QcRow[];
   if (d.v === 1) {
     ({ rows, qcRows } = migratePairedRows(
@@ -124,7 +126,7 @@ function parseSession(raw: string | null): SavedSession | null {
       })),
       analyte.qcLevels
     ));
-    while (rows.length < ROW_COUNT) rows.push({ old: "", new: "" });
+    while (rows.length < ROW_COUNT) rows.push(emptyPatientRow());
   } else {
     const rawQc = d.qcRows;
     if (
@@ -132,7 +134,11 @@ function parseSession(raw: string | null): SavedSession | null {
       !rawQc.every((r) => isObj(r) && QC_FIELDS.every((f) => isStr(r[f])))
     )
       return null;
-    rows = rawRows.map((r) => ({ old: r.old, new: r.new }));
+    rows = rawRows.map((r) => ({
+      old: r.old,
+      new: r.new,
+      level: isLevelChoice(r.level) ? r.level : "auto",
+    }));
     // Always one row per level the analyte has now.
     qcRows = EMPTY_QC_ROWS(analyte.qcLevels).map((blank, i) => {
       const r = rawQc[i];
@@ -201,7 +207,7 @@ export default function Page() {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [qcRows, setQcRows] = useState<QcRow[]>([]);
-  const [rows, setRows] = useState<Row[]>(EMPTY_ROWS);
+  const [rows, setRows] = useState<PatientRow[]>(EMPTY_ROWS);
   const [qualRows, setQualRows] = useState<QualRow[]>(() => EMPTY_QUAL_ROWS(0));
   const [isDemo, setIsDemo] = useState(false);
   const [study, setStudy] = useState<StudyInfo>(emptyStudy);
@@ -267,7 +273,7 @@ export default function Page() {
         localStorage.setItem(
           SESSION_KEY,
           JSON.stringify({
-            v: 2,
+            v: 3,
             analyte: selected.name,
             qcRows,
             rows,
@@ -364,27 +370,10 @@ export default function Page() {
   );
 
   // Derived: patient results (preserves null for positional indexing)
-  const results = useMemo((): (Result | null)[] => {
-    if (!selected) return [];
-    return rows.map((r, i) => {
-      const o = parseNum(r.old);
-      const n = parseNum(r.new);
-      if (o === null || n === null) return null;
-      const pctDiff =
-        o !== 0 ? Math.abs((n - o) / o) : n === 0 ? 0 : 1;
-      const absDiff = Math.abs(n - o);
-      return {
-        idx: i,
-        old: o,
-        new: n,
-        pctDiff,
-        absDiff,
-        outcome: judgePair(o, n, selected),
-        oldSide: rangeSide(o, selected),
-        newSide: rangeSide(n, selected),
-      };
-    });
-  }, [rows, selected]);
+  const results = useMemo(
+    () => (selected ? evaluatePatients(rows, selected) : []),
+    [rows, selected]
+  );
 
   const isQual = selected?.criterion === "Qualitative";
 
@@ -406,18 +395,14 @@ export default function Page() {
     [rows]
   );
 
-  // Derived: summary with worst drift
-  const summary = useMemo(() => {
-    const outcomes: NumericOutcome[] = [];
-    for (const q of qcResults)
-      if (q.status === "scored") outcomes.push({ kind: "QC", ...q });
-    for (const r of results) if (r) outcomes.push({ kind: "Patient", ...r });
-    return summarizeNumeric(outcomes);
-  }, [qcResults, results]);
+  const summary = useMemo(
+    () => judgeLot(qcResults, results, unchecked),
+    [qcResults, results, unchecked]
+  );
 
   const anyNumericEntry =
-    summary != null ||
     unchecked > 0 ||
+    results.some(Boolean) ||
     qcResults.some((q) => q.status !== "empty");
 
   // Actions
@@ -494,11 +479,11 @@ export default function Page() {
     );
   };
 
-  const updateRow = (i: number, field: "old" | "new", val: string) => {
+  const updateRow = (i: number, patch: Partial<PatientRow>) => {
     setIsDemo(false);
     setRows((prev) => {
       const copy = [...prev];
-      copy[i] = { ...copy[i], [field]: val };
+      copy[i] = { ...copy[i], ...patch };
       return copy;
     });
   };
@@ -568,7 +553,7 @@ export default function Page() {
         const extra = Math.max(0, Math.min(5, MAX_ROWS - prev.length));
         return [
           ...prev,
-          ...Array.from({ length: extra }, () => ({ old: "", new: "" })),
+          ...Array.from({ length: extra }, emptyPatientRow),
         ];
       });
     }
@@ -585,9 +570,9 @@ export default function Page() {
       grid.forEach((cells, i) => {
         const t = startRow + i;
         if (t >= MAX_ROWS) return;
-        while (copy.length <= t) copy.push({ old: "", new: "" });
+        while (copy.length <= t) copy.push(emptyPatientRow());
         if (cells.length >= 2) {
-          copy[t] = { old: cells[0], new: cells[1] };
+          copy[t] = { ...copy[t], old: cells[0], new: cells[1] };
         } else {
           copy[t] = { ...copy[t], [col]: cells[0] };
         }
@@ -761,6 +746,8 @@ export default function Page() {
               onPaste={pasteRows}
             />
 
+            <LevelTable levels={summary.levels} analyte={selected} />
+
             <TableActions
               onClear={onClearRows}
               onAddRow={addRow}
@@ -773,7 +760,7 @@ export default function Page() {
 
             {anyNumericEntry && (
               <VerdictBanner
-                key={`${summary?.overall ?? "NONE"}-${summary?.total ?? 0}-${unchecked > 0 ? "unchecked" : "ok"}`}
+                key={`${summary.overall}-${summary.comparable}-${unchecked > 0 ? "unchecked" : "ok"}`}
                 summary={summary}
                 qc={qcResults}
                 showSig={showSig}

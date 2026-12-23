@@ -1,4 +1,4 @@
-import { evaluate, type Analyte } from "./tea-data";
+import type { Analyte } from "./tea-data";
 import { isInvalidEntry, parseNum } from "./entry";
 
 export type SampleKind = "QC" | "Patient";
@@ -13,129 +13,292 @@ export function rangeSide(v: number, a: Analyte): RangeSide | null {
   return null;
 }
 
+// Relative slack for comparisons that must pass exactly at the limit. It only
+// absorbs binary rounding (3.3 - 3.0 against 0.3) and is far below any
+// difference that can be typed.
+const SLACK = 1e-12;
+
+// === Patient samples ===
+// Each sample's difference is judged relative to the average of the two lots.
+
+// The TEa parts that apply under the analyte's criterion. Where both apply,
+// the greater allowance wins.
+function teaParts(a: Analyte): { pct: number; fixed: number } {
+  return {
+    pct: a.criterion === "Fixed only" ? 0 : (a.teaPct ?? 0),
+    fixed: a.criterion === "% only" ? 0 : (a.teaFixed ?? 0),
+  };
+}
+
+interface Difference {
+  /** Signed (new - old) / average of both. */
+  pctDiff: number;
+  /** Signed new - old. */
+  diff: number;
+  /** Signed share of TEa used; 1 or -1 is exactly at the limit, which passes. */
+  ratio: number;
+  /** Binary-rounding slack on ratio. */
+  slack: number;
+}
+
+function differenceOf(oldVal: number, newVal: number, a: Analyte): Difference {
+  const diff = newVal - oldVal;
+  if (diff === 0) return { pctDiff: 0, diff, ratio: 0, slack: 0 };
+  const size = Math.max(Math.abs(oldVal), Math.abs(newVal));
+  // Average size, so values of opposite sign cannot average to zero.
+  const avg = (Math.abs(oldVal) + Math.abs(newVal)) / 2;
+  const { pct, fixed } = teaParts(a);
+  const limit = Math.max(pct * avg, fixed);
+  const slack = (SLACK * Math.max(size, limit)) / limit;
+  const raw = diff / limit;
+  const atLimit = Math.abs(Math.abs(raw) - 1) <= slack;
+  return {
+    pctDiff: diff / avg,
+    diff,
+    ratio: atLimit ? Math.sign(raw) : raw,
+    slack,
+  };
+}
+
+/** The new-lot values that pass for a given old-lot value. */
+export function allowedRange(
+  old: number,
+  a: Analyte
+): { lo: number; hi: number } | null {
+  if (a.criterion === "Qualitative") return null;
+  const { pct, fixed } = teaParts(a);
+  // |new - old| <= pct x average, solved for new.
+  const k = (1 + pct / 2) / (1 - pct / 2);
+  const ends = [old / k, old * k];
+  return {
+    lo: Math.min(...ends, old - fixed),
+    hi: Math.max(...ends, old + fixed),
+  };
+}
+
 // excluded: both results are off the same end of the range, nothing to compare.
 // undetermined: one result is out of range and the pair may or may not be within TEa.
 export type PairOutcome = "pass" | "fail" | "excluded" | "undetermined";
 
-export function judgePair(
+export interface PairResult extends Difference {
+  outcome: PairOutcome;
+  oldSide: RangeSide | null;
+  newSide: RangeSide | null;
+}
+
+/** Judges one old/new pair. An out-of-range value is replaced by the limit it
+ *  crossed, so the figures are the smallest difference the pair can have. */
+export function comparePair(
   oldVal: number,
   newVal: number,
   a: Analyte
-): PairOutcome {
-  const o = rangeSide(oldVal, a);
-  const n = rangeSide(newVal, a);
-  if (!o && !n) return evaluate(oldVal, newVal, a) ? "pass" : "fail";
-  if (o && n) return o === n ? "excluded" : "fail";
-  // One value out of range: use the limit it crossed, which is the smallest
-  // difference the pair can have. If even that is over TEa, the pair fails.
+): PairResult {
+  const oldSide = rangeSide(oldVal, a);
+  const newSide = rangeSide(newVal, a);
   const clamp = (v: number, side: RangeSide | null) =>
     side === "below" ? a.lowLimit! : side === "above" ? a.highLimit! : v;
-  return evaluate(clamp(oldVal, o), clamp(newVal, n), a)
-    ? "undetermined"
-    : "fail";
+  const d = differenceOf(clamp(oldVal, oldSide), clamp(newVal, newSide), a);
+  const outcome: PairOutcome =
+    oldSide && oldSide === newSide
+      ? "excluded"
+      : Math.abs(d.ratio) > 1
+        ? "fail"
+        : oldSide || newSide
+          ? "undetermined"
+          : "pass";
+  return { ...d, outcome, oldSide, newSide };
 }
 
-// QC is held to 2 SD of the 30-day mean first, then to TEa.
-// over-sd / over-tea: needs further evaluation, not an automatic failure.
-export type QcOutcome =
-  | "pass"
-  | "over-sd"
-  | "over-tea"
-  | "excluded"
-  | "undetermined";
+// === Concentration levels ===
 
-export type NumericOutcome = (
-  | { kind: "QC"; outcome: QcOutcome }
-  | { kind: "Patient"; outcome: PairOutcome }
-) & {
-  pctDiff: number;
-  /** Side of the old-lot result; for an excluded pair both results share it. */
-  oldSide: RangeSide | null;
+export const LEVELS = ["low", "mid", "high"] as const;
+export type Level = (typeof LEVELS)[number];
+/** Auto: ranked on the old-lot value. Otherwise set by the bench. */
+export type LevelChoice = "auto" | Level;
+export const LEVEL_NAME: Record<Level, string> = {
+  low: "Low",
+  mid: "Mid",
+  high: "High",
+};
+
+export const isLevelChoice = (v: unknown): v is LevelChoice =>
+  v === "auto" || (LEVELS as readonly unknown[]).includes(v);
+
+/** One patient sample as typed. */
+export interface PatientRow {
+  old: string;
+  new: string;
+  level: LevelChoice;
 }
 
-// The QC and patient totals, ptFailRate and worst cover comparable results
-// only (not excluded or undetermined).
-export interface NumericSummary {
-  total: number; // every evaluated result, comparable or not
-  qcTotal: number;
-  qcPass: number;
-  ptTotal: number;
-  ptPass: number;
-  ptFailRate: number; // 0 when no comparable patient rows
-  worst: number;
-  qcExcluded: number;
-  ptExcluded: number;
-  excludedBelow: number;
-  excludedAbove: number;
-  qcUndetermined: number;
-  ptUndetermined: number;
+export const emptyPatientRow = (): PatientRow => ({
+  old: "",
+  new: "",
+  level: "auto",
+});
+
+export interface PatientResult extends PairResult {
+  /** Null when left on Auto and there is nothing to compare. */
+  level: Level | null;
+}
+
+export const isComparable = (r: PairResult) =>
+  r.outcome === "pass" || r.outcome === "fail";
+
+// Levels for a set of old-lot values, split into thirds by rank. Equal values
+// share the middle rank of their group, and so a level.
+function rankLevels(values: number[]): Level[] {
+  const n = values.length;
+  return values.map((v) => {
+    const below = values.filter((x) => x < v).length;
+    const equal = values.filter((x) => x === v).length;
+    const rank = below + (equal - 1) / 2;
+    if (n <= 2) return rank === (n - 1) / 2 ? "mid" : rank === 0 ? "low" : "high";
+    return LEVELS[Math.floor((rank * 3) / n)];
+  });
+}
+
+/** One result per row, by position; null where a row has no usable pair. */
+export function evaluatePatients(
+  rows: PatientRow[],
+  a: Analyte
+): (PatientResult | null)[] {
+  const olds = rows.map((r) => parseNum(r.old));
+  const results = rows.map((r, i): PatientResult | null => {
+    const o = olds[i];
+    const n = parseNum(r.new);
+    if (o === null || n === null) return null;
+    return {
+      ...comparePair(o, n, a),
+      level: r.level === "auto" ? null : r.level,
+    };
+  });
+  const ranked = results.flatMap((r, i) => (r && isComparable(r) ? [i] : []));
+  rankLevels(ranked.map((i) => olds[i]!)).forEach((level, k) => {
+    results[ranked[k]]!.level ??= level;
+  });
+  return results;
+}
+
+export interface LevelResult {
+  level: Level;
+  /** Share of TEa used by each sample. */
+  ratios: number[];
+  /** Mean of the ratios; null when the level has no comparable samples. */
+  meanRatio: number | null;
+  /** Mean signed % difference, for display. */
+  meanPct: number | null;
+  /** The mean is over TEa. */
+  over: boolean;
+  /** Single samples over TEa. */
+  samplesOver: number;
+}
+
+const average = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+
+export function evaluateLevels(
+  results: (PatientResult | null)[]
+): LevelResult[] {
+  return LEVELS.map((level) => {
+    const at = results.filter(
+      (r): r is PatientResult =>
+        r != null && r.level === level && isComparable(r)
+    );
+    const ratios = at.map((r) => r.ratio);
+    const meanRatio = at.length ? average(ratios) : null;
+    return {
+      level,
+      ratios,
+      meanRatio,
+      meanPct: at.length ? average(at.map((r) => r.pctDiff)) : null,
+      over:
+        meanRatio != null &&
+        Math.abs(meanRatio) > 1 + average(at.map((r) => r.slack)),
+      samplesOver: at.filter((r) => r.outcome === "fail").length,
+    };
+  });
+}
+
+// === Lot verdict ===
+
+/** Comparable patient samples needed before a lot can Pass. */
+export const MIN_PATIENTS = 5;
+
+export interface LotSummary {
   overall: "PASS" | "FAIL" | "REVIEW";
   reason:
     | "ok"
-    | "qc"
-    | "patients-over"
-    | "patients-some"
-    | "none-comparable"
-    | "no-comparable-patients"
-    | "range";
+    | "level-over" // a level's mean is over TEa
+    | "qc-rerun" // QC outside 2 SD, patients complete and within TEa
+    | "qc" // QC outside 2 SD, patients or other QC not settled
+    | "samples-over" // single samples over TEa, every level mean within
+    | "range" // a result outside the reportable range is unsettled
+    | "incomplete";
+  levels: LevelResult[];
+  comparable: number;
+  samplesOver: number;
+  undetermined: number;
+  excludedBelow: number;
+  excludedAbove: number;
+  /** A QC level is missing or not fully entered. */
+  qcOpen: boolean;
+  /** A QC level has values outside the reportable range. */
+  qcRange: boolean;
 }
 
-export const PATIENT_FAIL_TOLERANCE = 0.2;
+/** The lot verdict. Only patients can fail a lot, and only on a level's mean.
+ *  unchecked = patient rows with a bad entry or one side missing. */
+export function judgeLot(
+  qc: QcResult[],
+  patients: (PatientResult | null)[],
+  unchecked: number
+): LotSummary {
+  const levels = evaluateLevels(patients);
+  const comparable = levels.reduce((n, l) => n + l.ratios.length, 0);
+  const samplesOver = levels.reduce((n, l) => n + l.samplesOver, 0);
+  const count = (outcome: PairOutcome, side?: RangeSide) =>
+    patients.filter(
+      (r) => r?.outcome === outcome && (!side || r.oldSide === side)
+    ).length;
+  const undetermined = count("undetermined");
+  const qcHas = (o: QcOutcome) =>
+    qc.some((q) => q.status === "scored" && q.outcome === o);
+  const qcOpen = qc.length === 0 || qc.some((q) => q.status !== "scored");
+  const qcRange = qcHas("excluded") || qcHas("undetermined");
+  const patientsDone = comparable >= MIN_PATIENTS && unchecked === 0;
 
-// Only patients can fail a lot. A QC level outside 2 SD or TEa needs further
-// evaluation, so it makes the lot REVIEW unless the patients already fail it.
-// Patients keep the existing tolerance: up to 20% failing is REVIEW, more is FAIL.
-// A pair that could not be settled, or a QC pair that could not be compared,
-// never allows PASS. Excluded patient pairs do not block it as long as at least
-// one patient pair was comparable.
-export function summarizeNumeric(rows: NumericOutcome[]): NumericSummary | null {
-  if (rows.length === 0) return null;
-  const count = (kind: SampleKind, outcome: PairOutcome | QcOutcome) =>
-    rows.filter((r) => r.kind === kind && r.outcome === outcome).length;
-  const qcPass = count("QC", "pass");
-  const qcOut = count("QC", "over-sd") + count("QC", "over-tea");
-  const ptPass = count("Patient", "pass");
-  const ptFail = count("Patient", "fail");
-  const qcExcluded = count("QC", "excluded");
-  const ptExcluded = count("Patient", "excluded");
-  const qcUndetermined = count("QC", "undetermined");
-  const ptUndetermined = count("Patient", "undetermined");
-  const excludedBelow = rows.filter(
-    (r) => r.outcome === "excluded" && r.oldSide === "below"
-  ).length;
-  const qcTotal = qcPass + qcOut;
-  const ptTotal = ptPass + ptFail;
-  const ptFailRate = ptTotal ? ptFail / ptTotal : 0;
-  let overall: NumericSummary["overall"] = "PASS";
-  let reason: NumericSummary["reason"] = "ok";
-  if (ptFailRate > PATIENT_FAIL_TOLERANCE) { overall = "FAIL"; reason = "patients-over"; }
-  else if (qcOut > 0) { overall = "REVIEW"; reason = "qc"; }
-  else if (ptFail > 0) { overall = "REVIEW"; reason = "patients-some"; }
-  else if (qcTotal + ptTotal === 0) { overall = "REVIEW"; reason = "none-comparable"; }
-  else if (ptExcluded > 0 && ptTotal === 0) { overall = "REVIEW"; reason = "no-comparable-patients"; }
-  else if (qcExcluded + qcUndetermined + ptUndetermined > 0) { overall = "REVIEW"; reason = "range"; }
+  let overall: LotSummary["overall"] = "REVIEW";
+  let reason: LotSummary["reason"];
+  if (levels.some((l) => l.over)) {
+    overall = "FAIL";
+    reason = "level-over";
+  } else if (qcHas("over-sd")) {
+    reason =
+      patientsDone &&
+      samplesOver === 0 &&
+      undetermined === 0 &&
+      !qcOpen &&
+      !qcRange
+        ? "qc-rerun"
+        : "qc";
+  } else if (samplesOver > 0) reason = "samples-over";
+  else if (qcRange || undetermined > 0) reason = "range";
+  else if (qcOpen || !patientsDone) reason = "incomplete";
+  else {
+    overall = "PASS";
+    reason = "ok";
+  }
   return {
-    total: rows.length,
-    qcTotal,
-    qcPass,
-    ptTotal,
-    ptPass,
-    ptFailRate,
-    worst: rows.reduce(
-      (m, r) =>
-        r.outcome === "excluded" || r.outcome === "undetermined"
-          ? m
-          : Math.max(m, r.pctDiff),
-      0
-    ),
-    qcExcluded,
-    ptExcluded,
-    excludedBelow,
-    excludedAbove: qcExcluded + ptExcluded - excludedBelow,
-    qcUndetermined,
-    ptUndetermined,
     overall,
     reason,
+    levels,
+    comparable,
+    samplesOver,
+    undetermined,
+    excludedBelow: count("excluded", "below"),
+    excludedAbove: count("excluded", "above"),
+    qcOpen,
+    qcRange,
   };
 }
 
@@ -155,11 +318,16 @@ export const emptyQcRow = (): QcRow => ({
   rep3: "",
 });
 
+// over-sd: needs further evaluation, never a failure by itself.
+// excluded: every value is off the same end of the reportable range.
+// undetermined: some values are out of range, so the mean is not a real average.
+export type QcOutcome = "pass" | "over-sd" | "excluded" | "undetermined";
+
 export interface QcScore {
   status: "scored";
   newMean: number;
+  /** Relative to the 30-day mean. For display only. */
   pctDiff: number;
-  absDiff: number;
   /** Signed (new mean - 30-day mean) / SD. */
   sdDiff: number;
   outcome: QcOutcome;
@@ -213,28 +381,21 @@ export function evaluateQc(r: QcRow, a: Analyte): QcResult {
 
   const newMean = meanOf(repText);
   const absDiff = Math.abs(newMean - mean);
-  // Exactly 2 SD is within. The slack only absorbs binary rounding (0.5 - 0.3
-  // against 2 x 0.1); it is far below any difference that can be typed.
+  // Exactly 2 SD is within.
   const limit = QC_SD_LIMIT * sd;
-  const slack = 1e-12 * Math.max(Math.abs(mean), Math.abs(newMean), limit);
-  const sides = reps.map((v) => rangeSide(v, a));
-  // A mean that mixes in-range and out-of-range replicates (or both ends of
-  // the range) is not a real average, so it cannot settle the level.
-  const mixed = sides.some((s) => s !== sides[0]);
+  const slack = SLACK * Math.max(Math.abs(mean), Math.abs(newMean), limit);
   const oldSide = rangeSide(mean, a);
-  const outOfRange = oldSide !== null || sides.some((s) => s !== null);
-  const tea = mixed ? "undetermined" : judgePair(mean, newMean, a);
+  const sides = [oldSide, ...reps.map((v) => rangeSide(v, a))];
+  const outOfRange = sides.some((s) => s !== null);
   let outcome: QcOutcome;
-  if (tea === "undetermined" || tea === "excluded") outcome = tea;
-  // Off the reportable range the SD distance is not real; TEa settled it.
-  else if (!outOfRange && absDiff > limit + slack) outcome = "over-sd";
-  else outcome = tea === "fail" ? "over-tea" : "pass";
+  if (outOfRange)
+    outcome = sides.every((s) => s === oldSide) ? "excluded" : "undetermined";
+  else outcome = absDiff > limit + slack ? "over-sd" : "pass";
   return {
     status: "scored",
     newMean,
     pctDiff:
       mean !== 0 ? Math.abs((newMean - mean) / mean) : newMean === 0 ? 0 : 1,
-    absDiff,
     sdDiff: (newMean - mean) / sd,
     outcome,
     oldSide,
@@ -248,12 +409,12 @@ export function evaluateQc(r: QcRow, a: Analyte): QcResult {
 export function migratePairedRows(
   rows: { sample: SampleLabel; old: string; new: string }[],
   qcLevels: number
-): { qcRows: QcRow[]; rows: { old: string; new: string }[] } {
+): { qcRows: QcRow[]; rows: PatientRow[] } {
   const qcRows = Array.from({ length: qcLevels }, emptyQcRow);
-  const patients: { old: string; new: string }[] = [];
+  const patients: PatientRow[] = [];
   for (const r of rows) {
     if (sampleKind(r.sample) === "Patient") {
-      patients.push({ old: r.old, new: r.new });
+      patients.push({ old: r.old, new: r.new, level: "auto" });
       continue;
     }
     const q = qcRows[Number(r.sample.slice(-1)) - 1];

@@ -1,8 +1,13 @@
 import type { Analyte } from "../tea-data";
 import type React from "react";
 import { createElement } from "react";
-import { allowedRange } from "../entry";
-import { decimals, type QcRow } from "../numeric";
+import {
+  allowedRange,
+  decimals,
+  emptyPatientRow,
+  type PatientRow,
+  type QcRow,
+} from "../numeric";
 
 export function fmtPct(v: number | null | undefined, digits = 1): string {
   if (v == null || !isFinite(v)) return "—";
@@ -18,14 +23,51 @@ export function fmtNum(v: number | null | undefined): string {
   return v.toFixed(3);
 }
 
-// Allowed-range label: both ends use one decimal more than the old-lot entry
-// as typed (capped at 3), so adjacent rows stay consistent. When the old value
-// is non-negative (a concentration), a negative lower bound is clamped to 0.
-export function fmtRange(lo: number, hi: number, oldText: string): string {
+/** A figure that is over its limit, with enough decimals to show that it is:
+ *  20.04% against 20% reads 20.04%, not 20.0%. */
+export function fmtOver(
+  v: number,
+  limit: number,
+  fmt: (v: number) => string,
+  scale = 1
+): string {
+  const text = fmt(v);
+  if (parseFloat(text) > limit * scale) return text;
+  const unit = text.replace(/[\d.]/g, "");
+  for (let d = 2; d <= 6; d++) {
+    const t = (v * scale).toFixed(d);
+    if (Number(t) > limit * scale) return t + unit;
+  }
+  return text;
+}
+
+// Signed percent, e.g. "+3.2%".
+export function fmtSignedPct(v: number, digits = 1): string {
+  const t = fmtPct(Math.abs(v), digits);
+  return (parseFloat(t) === 0 ? "" : v > 0 ? "+" : "−") + t;
+}
+
+// Allowed-range label. Ends use one decimal more than the old-lot entry (up to
+// 3), or as many as the new-lot entry, and are rounded inward, so a value
+// typed at that precision is inside the label exactly when it passes. When the
+// old value is non-negative (a concentration), the low end stops at 0.
+export function fmtRange(
+  lo: number,
+  hi: number,
+  oldText: string,
+  newText = ""
+): string {
   if (!isFinite(lo) || !isFinite(hi)) return "—";
-  const d = Math.min(3, decimals(oldText) + 1);
-  const low = Number(oldText) >= 0 && lo < 0 ? 0 : lo;
-  return `${low.toFixed(d)} – ${hi.toFixed(d)}`;
+  const d = Math.min(
+    8,
+    Math.max(Math.min(3, decimals(oldText) + 1), decimals(newText))
+  );
+  const scale = 10 ** d;
+  // Keeps an end that is a whole step from being pushed in by binary rounding.
+  const slack = 1e-12 * Math.max(Math.abs(lo), Math.abs(hi));
+  const low = Math.ceil((lo - slack) * scale) / scale;
+  const high = Math.floor((hi + slack) * scale) / scale;
+  return `${(Number(oldText) >= 0 ? Math.max(0, low) : low).toFixed(d)} – ${high.toFixed(d)}`;
 }
 
 // New-lot QC mean: one decimal more than the most precise replicate, max 4.
@@ -126,7 +168,7 @@ function demoRng(a: Analyte): (i: number) => number {
   };
 }
 
-// One 30-day mean, SD and triplicate per QC level, all within 2 SD and TEa.
+// One 30-day mean, SD and triplicate per QC level, all within 2 SD.
 export function demoQcFor(a: Analyte): QcRow[] {
   const base = demoBase(a);
   const rng = demoRng(a);
@@ -147,9 +189,7 @@ export function demoQcFor(a: Analyte): QcRow[] {
   });
 }
 
-export function demoValuesFor(
-  a: Analyte
-): { old: string; new: string }[] {
+export function demoValuesFor(a: Analyte): PatientRow[] {
   const base = demoBase(a);
   const rng = demoRng(a);
 
@@ -162,10 +202,11 @@ export function demoValuesFor(
         ? ((a.teaPct ?? 0.15) * 1.4 + 0.02) * (rng(i + 50) > 0.5 ? 1 : -1)
         : (a.teaPct ?? 0.15) * 0.5 * (rng(i + 50) - 0.5);
       const fresh = old * (1 + drift);
-      return { old: round(old, a), new: round(fresh, a) };
+      return {
+        ...emptyPatientRow(),
+        old: round(old, a),
+        new: round(fresh, a),
+      };
     })
-    .concat([
-      { old: "", new: "" },
-      { old: "", new: "" },
-    ]);
+    .concat([emptyPatientRow(), emptyPatientRow()]);
 }

@@ -1,7 +1,7 @@
 import type { Analyte } from "./types";
-import { fmtPct, fmtQcMean, fmtSdDiff, keepTEa } from "./utils";
+import { fmtPct, fmtQcMean, fmtSdDiff } from "./utils";
 import { QcScale } from "./QcScale";
-import { allowedRange, isInvalidEntry, parseNum, parsePaste } from "../entry";
+import { isInvalidEntry, parseNum, parsePaste } from "../entry";
 import {
   QC_FIELDS,
   QC_SD_LIMIT,
@@ -40,8 +40,6 @@ function verdictOf(res: QcResult): { label: string; why?: string; cls: string } 
           return { label: "Pass", cls: "pass" };
         case "over-sd":
           return { label: "Review", why: `> ${QC_SD_LIMIT} SD`, cls: "warn review" };
-        case "over-tea":
-          return { label: "Review", why: "> TEa", cls: "warn review" };
         case "undetermined":
           return { label: "Review", why: "Range", cls: "warn review" };
         case "excluded":
@@ -122,7 +120,6 @@ export function QcTable({
             </th>
             <th rowSpan={2} className="center">
               ±{QC_SD_LIMIT} SD
-              <span className="u tea-key">{keepTEa("TEa")}</span>
             </th>
             <th rowSpan={2} className="num">
               Diff in SD
@@ -156,17 +153,8 @@ export function QcTable({
               sd != null &&
               sd > 0 &&
               rangeSide(mean, analyte) == null;
-            // Same rule as the patient table: a difference from an
-            // out-of-range value is shown only where it explains the result.
-            const noDiff =
-              scored != null &&
-              scored.outOfRange &&
-              scored.outcome !== "over-tea";
-            const pctOver =
-              scored != null &&
-              !noDiff &&
-              analyte.teaPct != null &&
-              scored.pctDiff > analyte.teaPct;
+            // A difference from an out-of-range value is not a real number.
+            const noDiff = scored != null && scored.outOfRange;
             const hasInput = QC_FIELDS.some((f) => r[f] !== "");
             return (
               <tr key={i} className={(hasInput ? "has-input" : "") + " is-qc"}>
@@ -208,7 +196,6 @@ export function QcTable({
                       mean={mean}
                       sd={sd}
                       precision={Math.max(decimals(r.mean), decimals(r.sd))}
-                      tea={allowedRange(mean, analyte)}
                       reps={reps.map((v) => (parseNum(v) == null ? "" : v))}
                       newMean={scored ? scored.newMean : null}
                       cls={verdict.cls}
@@ -228,13 +215,13 @@ export function QcTable({
                       </>
                     ))}
                 </td>
-                <td className={"diff-cell" + (pctOver ? " over" : "")}>
+                <td className="diff-cell">
                   {scored && (noDiff ? "—" : fmtPct(scored.pctDiff))}
                 </td>
                 <td className={"verdict-cell " + verdict.cls}>
                   {verdict.label}
                   {verdict.why && (
-                    <span className="why">{keepTEa(verdict.why)}</span>
+                    <span className="why">{verdict.why}</span>
                   )}
                 </td>
               </tr>

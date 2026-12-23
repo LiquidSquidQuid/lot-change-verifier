@@ -1,10 +1,18 @@
-import type { Analyte, Row, Result } from "./types";
-import { fmtPct, fmtNum, fmtRange } from "./utils";
-import { rangeSide } from "../numeric";
-import { parseNum, isInvalidEntry, allowedRange, parsePaste } from "../entry";
+import type { Analyte } from "./types";
+import { fmtPct, fmtNum, fmtOver, fmtRange } from "./utils";
+import {
+  LEVELS,
+  LEVEL_NAME,
+  allowedRange,
+  rangeSide,
+  type LevelChoice,
+  type PatientResult,
+  type PatientRow,
+} from "../numeric";
+import { parseNum, isInvalidEntry, parsePaste } from "../entry";
 
 // Result label and cell style for an evaluated pair.
-function verdictFor(res: Result): { label: string; cls: string } {
+function verdictFor(res: PatientResult): { label: string; cls: string } {
   switch (res.outcome) {
     case "pass":
       return { label: "Pass", cls: "pass" };
@@ -20,11 +28,15 @@ function verdictFor(res: Result): { label: string; cls: string } {
   }
 }
 
+// Above this many entered rows the printed table uses tighter lines, so that 20
+// still fit on one page.
+const DENSE_ROWS = 12;
+
 interface DataTableProps {
-  rows: Row[];
-  results: (Result | null)[];
+  rows: PatientRow[];
+  results: (PatientResult | null)[];
   analyte: Analyte;
-  updateRow: (i: number, field: "old" | "new", val: string) => void;
+  updateRow: (i: number, patch: Partial<PatientRow>) => void;
   onPaste: (start: number, col: "old" | "new", grid: string[][]) => void;
 }
 
@@ -57,13 +69,14 @@ export function DataTable({
       onPaste(i, col, grid);
     }
   };
+  const entered = rows.filter((r) => r.old !== "" || r.new !== "").length;
   return (
     <div className="table-wrap">
-      <table className="table">
+      <table className={"table" + (entered > DENSE_ROWS ? " dense" : "")}>
         <thead>
           <tr>
             <th style={{ width: 38 }}>#</th>
-            <th>Sample</th>
+            <th className="level-col">Level</th>
             <th className="num">
               Old lot<span className="u">{analyte.units}</span>
             </th>
@@ -71,7 +84,9 @@ export function DataTable({
               New lot<span className="u">{analyte.units}</span>
             </th>
             <th className="num">Allowed new lot</th>
-            <th className="num">% Diff</th>
+            <th className="num">
+              % Diff<span className="u">of avg</span>
+            </th>
             <th className="num">Abs Diff</th>
             <th className="center" style={{ width: 96 }}>
               Result
@@ -95,33 +110,62 @@ export function DataTable({
                   ? verdictFor(res)
                   : { label: "", cls: "" };
             // A difference from an out-of-range value is not a real number,
-            // so it is shown only where it explains a Fail.
-            const noDiff =
-              res != null &&
-              (res.oldSide != null || res.newSide != null) &&
-              res.outcome !== "fail";
+            // so it is shown only where it explains a Fail, as the least it
+            // can be.
+            const outOfRange =
+              res != null && (res.oldSide != null || res.newSide != null);
+            const failed = res?.outcome === "fail";
+            const noDiff = outOfRange && !failed;
+            const least = outOfRange && failed ? "≥ " : "";
             const hasInput = r.old !== "" || r.new !== "";
-            const pctOver =
-              res != null &&
-              !noDiff &&
-              analyte.teaPct != null &&
-              res.pctDiff > analyte.teaPct;
-            const absOver =
-              res != null &&
-              !noDiff &&
-              analyte.teaFixed != null &&
-              res.absDiff > analyte.teaFixed;
+            const { teaPct, teaFixed } = analyte;
+            const pct = Math.abs(res?.pctDiff ?? 0);
+            const abs = Math.abs(res?.diff ?? 0);
+            const pctOver = failed && teaPct != null;
+            const absOver = failed && teaFixed != null;
+            const autoLevel = r.level === "auto" ? res?.level : null;
             return (
               <tr key={i} className={hasInput ? "has-input" : ""}>
                 <td className="idx-cell">
                   {String(i + 1).padStart(2, "0")}
                 </td>
-                <td className="sample-cell">Patient</td>
+                <td className="input-cell level-cell">
+                  {/* Reachable by Tab once the row is filled, so it does not
+                      interrupt typing down the table. */}
+                  <select
+                    className={
+                      "cell-select" + (r.level === "auto" ? " is-auto" : "")
+                    }
+                    value={r.level}
+                    aria-label={`Level row ${i + 1}`}
+                    tabIndex={res ? undefined : -1}
+                    data-cell={`level-${i}`}
+                    onChange={(e) =>
+                      updateRow(i, { level: e.target.value as LevelChoice })
+                    }
+                  >
+                    <option value="auto">
+                      {autoLevel ? `Auto · ${LEVEL_NAME[autoLevel]}` : "Auto"}
+                    </option>
+                    {LEVELS.map((l) => (
+                      <option key={l} value={l}>
+                        {LEVEL_NAME[l]}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="print-only print-val">
+                    {r.level !== "auto"
+                      ? `${LEVEL_NAME[r.level]} (set)`
+                      : autoLevel
+                        ? LEVEL_NAME[autoLevel]
+                        : "—"}
+                  </span>
+                </td>
                 <td className="input-cell">
                   <input
                     className={"cell-input" + (badOld ? " invalid" : "")}
                     value={r.old}
-                    onChange={(e) => updateRow(i, "old", e.target.value)}
+                    onChange={(e) => updateRow(i, { old: e.target.value })}
                     onKeyDown={(e) => keyDown(e, "old", i)}
                     onPaste={(e) => paste(e, "old", i)}
                     inputMode="decimal"
@@ -136,7 +180,7 @@ export function DataTable({
                   <input
                     className={"cell-input" + (badNew ? " invalid" : "")}
                     value={r.new}
-                    onChange={(e) => updateRow(i, "new", e.target.value)}
+                    onChange={(e) => updateRow(i, { new: e.target.value })}
                     onKeyDown={(e) => keyDown(e, "new", i)}
                     onPaste={(e) => paste(e, "new", i)}
                     inputMode="decimal"
@@ -148,20 +192,32 @@ export function DataTable({
                   <span className="print-only print-val print-num">{r.new}</span>
                 </td>
                 <td className="diff-cell range">
-                  {oldOut ? "—" : range ? fmtRange(range.lo, range.hi, r.old) : ""}
+                  {oldOut
+                    ? "—"
+                    : range
+                      ? fmtRange(range.lo, range.hi, r.old, r.new)
+                      : ""}
                 </td>
                 <td className={"diff-cell" + (pctOver ? " over" : "")}>
-                  {res ? (noDiff ? "—" : fmtPct(res.pctDiff)) : ""}
-                  {res && !noDiff && analyte.teaPct != null && (
+                  {res &&
+                    (noDiff
+                      ? "—"
+                      : least +
+                        (pctOver ? fmtOver(pct, teaPct, fmtPct, 100) : fmtPct(pct)))}
+                  {res && !noDiff && teaPct != null && (
                     <span className="compare">
-                      / {fmtPct(analyte.teaPct, 0)}
+                      / {fmtPct(teaPct, 0)}
                     </span>
                   )}
                 </td>
                 <td className={"diff-cell" + (absOver ? " over" : "")}>
-                  {res ? (noDiff ? "—" : fmtNum(res.absDiff)) : ""}
-                  {res && !noDiff && analyte.teaFixed != null && (
-                    <span className="compare">/ {analyte.teaFixed}</span>
+                  {res &&
+                    (noDiff
+                      ? "—"
+                      : least +
+                        (absOver ? fmtOver(abs, teaFixed, fmtNum) : fmtNum(abs)))}
+                  {res && !noDiff && teaFixed != null && (
+                    <span className="compare">/ {teaFixed}</span>
                   )}
                 </td>
                 <td className={"verdict-cell " + verdict.cls}>

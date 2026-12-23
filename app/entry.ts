@@ -1,5 +1,3 @@
-import type { Analyte } from "./tea-data";
-
 // A plain decimal number only: "4.2", "-0.5", ".5", "12". Anything else
 // ("4,2", "abc", "1e3", "5 mg") is rejected instead of being half-parsed.
 export function parseNum(s: string): number | null {
@@ -10,22 +8,6 @@ export function parseNum(s: string): number | null {
 
 export function isInvalidEntry(s: string): boolean {
   return s.trim() !== "" && parseNum(s) === null;
-}
-
-// The new-lot window that evaluate() accepts for a given old-lot value.
-export function allowedRange(
-  old: number,
-  a: Analyte
-): { lo: number; hi: number } | null {
-  if (a.criterion === "Qualitative") return null;
-  const pct = a.teaPct != null ? Math.abs(old) * a.teaPct : null;
-  const fixed = a.teaFixed;
-  let limit: number | null;
-  if (a.criterion === "% only") limit = pct;
-  else if (a.criterion === "Fixed only") limit = fixed;
-  else limit = pct == null ? fixed : fixed == null ? pct : Math.max(pct, fixed);
-  if (limit == null) return null;
-  return { lo: old - limit, hi: old + limit };
 }
 
 // Clipboard text from a spreadsheet: rows split on newlines, cells on tabs.

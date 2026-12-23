@@ -9,20 +9,29 @@ For numeric analytes, enter QC and patients separately:
 
 - **QC, per level:** the old lot's 30-day mean and SD from the QC report, and
   three replicates on the new lot. The mean of the three must be within 2 SD of
-  the 30-day mean. Outside 2 SD, or within 2 SD but over TEa, needs further
-  evaluation: the result is Review, not Fail.
-- **Patients:** one old-lot and one new-lot result per sample, checked against
-  TEa. More than 20% over TEa fails the lot; any fewer is Review.
+  the 30-day mean. Outside 2 SD is Review, never Fail by itself.
+- **Patients:** one old-lot and one new-lot result per sample. The difference is
+  taken relative to the average of the two lots and checked against TEa. Where
+  the criterion has a percent and a fixed limit, the greater one applies.
+  Exactly at the limit passes.
 
-Every QC level must be entered in full (30-day mean, SD and three replicates)
-before the lot can Pass. Until then the result is Review.
+Patient samples are grouped into Low, Mid and High by old-lot value (thirds by
+rank); the bench can set a sample's level by hand. Each level is judged on the
+mean of its signed differences as a share of TEa.
 
-Where an analyte has a documented reportable range, results outside it are not
-judged by percent. A pair with both results off the same end is excluded from
-the count, and a pair with one result out of range either fails (when even the
-nearest limit is over TEa) or is marked for review. A QC level with only some
-replicates out of range is also marked for review. Undetermined pairs, excluded
-QC, or no comparable pairs at all make the overall result Review, never Pass.
+| Lot result | When |
+| --- | --- |
+| Fail | Any level's mean difference is over TEa |
+| Review | Single samples over TEa, QC outside 2 SD, fewer than 5 comparable patient samples, or anything incomplete or unsettled |
+| Pass | Every QC level complete and within 2 SD, at least 5 comparable patient samples, all within TEa |
+
+Where an analyte has a documented reportable range, a patient pair with both
+results off the same end is excluded and does not count toward the 5. With one
+result out of range, the limit it crossed is used in its place: if the pair is
+still over TEa it counts as over, otherwise it is marked for review. A QC level
+with any value out of range is Review.
+
+The printed record fits one Letter page with up to 20 patient rows.
 
 ## TEa data
 

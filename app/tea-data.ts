@@ -142,14 +142,3 @@ export const TOTAL_ANALYTES = TEA_DATA.length;
 
 // Only quantitative analytes for the calculator
 export const QUANTITATIVE_ANALYTES = TEA_DATA.filter(a => a.criterion !== "Qualitative");
-
-export function evaluate(oldVal: number, newVal: number, analyte: Analyte): boolean {
-  const pctDiff = oldVal !== 0 ? Math.abs((newVal - oldVal) / oldVal) : (newVal === 0 ? 0 : 1);
-  const absDiff = Math.abs(newVal - oldVal);
-  const c = analyte.criterion;
-
-  if (c === "% only") return pctDiff <= (analyte.teaPct ?? 0);
-  if (c === "Fixed only") return absDiff <= (analyte.teaFixed ?? 0);
-  // % or Fixed (greater), % or Fixed or Qual — pass if EITHER criterion met
-  return pctDiff <= (analyte.teaPct ?? 999) || absDiff <= (analyte.teaFixed ?? -1);
-}

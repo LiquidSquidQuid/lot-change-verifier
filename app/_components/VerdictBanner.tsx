@@ -1,13 +1,15 @@
 import {
+  LEVEL_NAME,
+  MIN_PATIENTS,
   QC_SD_LIMIT,
-  type NumericSummary,
-  type QcOutcome,
+  type LevelResult,
+  type LotSummary,
   type QcResult,
 } from "../numeric";
-import { fmtPct, keepTEa } from "./utils";
+import { keepTEa } from "./utils";
 
 interface VerdictBannerProps {
-  summary: NumericSummary | null;
+  summary: LotSummary;
   /** One result per QC level of the analyte. */
   qc: QcResult[];
   showSig: boolean;
@@ -16,9 +18,22 @@ interface VerdictBannerProps {
   unchecked: number;
 }
 
+interface Chip {
+  mark: string;
+  name: string;
+  cls: string;
+}
+
+const count = (n: number, one: string, many = one + "s") =>
+  `${n} ${n === 1 ? one : many}`;
+
+// "2", "1 and 2", "1, 2 and 3".
+const list = (v: (string | number)[]) =>
+  v.length < 2 ? v.join() : `${v.slice(0, -1).join(", ")} and ${v[v.length - 1]}`;
+
 // Compact state of one QC level. The mark carries the meaning without colour;
 // the name spells it out for screen readers and on hover.
-function chipFor(res: QcResult): { mark: string; name: string; cls: string } {
+function qcChip(res: QcResult): Chip {
   switch (res.status) {
     case "empty":
       return { mark: "—", name: "not entered", cls: "todo" };
@@ -44,8 +59,6 @@ function chipFor(res: QcResult): { mark: string; name: string; cls: string } {
             name: `mean outside ${QC_SD_LIMIT} SD`,
             cls: "review",
           };
-        case "over-tea":
-          return { mark: "> TEa", name: "mean over TEa", cls: "review" };
         case "undetermined":
           return { mark: "range?", name: "out-of-range result", cls: "review" };
         case "excluded":
@@ -56,53 +69,85 @@ function chipFor(res: QcResult): { mark: string; name: string; cls: string } {
   }
 }
 
-const count = (n: number, one: string, many = one + "s") =>
-  `${n} ${n === 1 ? one : many}`;
-
-// "level 2", "levels 1 and 2" for the QC levels with the given outcome.
-function levelsWith(qc: QcResult[], outcome: QcOutcome): string | null {
-  const n = qc.flatMap((q, i) =>
-    q.status === "scored" && q.outcome === outcome ? [i + 1] : []
-  );
-  if (n.length === 0) return null;
-  if (n.length === 1) return `level ${n[0]}`;
-  return `levels ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+function levelChip(l: LevelResult): Chip {
+  if (l.meanRatio == null) return { mark: "—", name: "no samples", cls: "none" };
+  if (l.over) return { mark: "> TEa", name: "mean over TEa", cls: "fail" };
+  if (l.samplesOver > 0)
+    return {
+      mark: `${l.samplesOver} over`,
+      name: `mean within TEa, ${count(l.samplesOver, "sample")} over`,
+      cls: "review",
+    };
+  return { mark: "✓", name: "mean within TEa", cls: "pass" };
 }
 
-function qcReason(qc: QcResult[]): string {
-  const sd = levelsWith(qc, "over-sd");
-  const tea = levelsWith(qc, "over-tea");
+function Chips({ of, items }: { of: string; items: [string, Chip][] }) {
   return (
-    "QC mean " +
-    [sd && `outside ${QC_SD_LIMIT} SD at ${sd}`, tea && `over TEa at ${tea}`]
-      .filter(Boolean)
-      .join(", ")
+    <ul className="qc-chips">
+      {items.map(([label, chip]) => (
+        <li
+          key={label}
+          className={"qc-chip " + chip.cls}
+          title={`${of} ${label}: ${chip.name}`}
+        >
+          <span aria-hidden="true">
+            {label} <b>{chip.mark}</b>
+          </span>
+          <span className="sr-only">
+            {of} {label}: {chip.name}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-const patientsOver = (s: NumericSummary) =>
-  `${count(s.ptTotal - s.ptPass, "patient sample exceeds", "patient samples exceed")} TEa`;
-
-// Why the lot is not a Pass, or null when the scored results are all clean.
-function mainReason(s: NumericSummary, qc: QcResult[]): string | null {
-  switch (s.reason) {
-    case "ok":
-      return null;
-    case "qc":
-      return qcReason(qc);
-    case "patients-over":
-      return `Over 20% of ${s.ptExcluded + s.ptUndetermined > 0 ? "comparable " : ""}patient samples exceed TEa`;
-    case "patients-some":
-      return patientsOver(s);
-    case "none-comparable":
-      return "No comparable results";
-    case "no-comparable-patients":
-      return "No comparable patient results";
-    case "range":
-      return s.qcExcluded + s.qcUndetermined > 0
-        ? "QC outside reportable range"
-        : "Patient result outside reportable range";
+// One sentence on why, one on what to do.
+function verdictText(
+  s: LotSummary,
+  qc: QcResult[],
+  unchecked: number
+): string {
+  if (s.reason === "ok")
+    return `QC within ${QC_SD_LIMIT} SD; patients within TEa. Lot may be placed in service.`;
+  if (s.reason === "level-over") {
+    const over = s.levels.filter((l) => l.over).map((l) => LEVEL_NAME[l.level]);
+    return `Mean difference over TEa at ${list(over)} level${over.length > 1 ? "s" : ""}. Do not place in service.`;
   }
+  const patients =
+    s.samplesOver > 0
+      ? `${count(s.samplesOver, "patient sample")} over TEa`
+      : s.undetermined > 0
+        ? "patient result outside reportable range"
+        : s.comparable < MIN_PATIENTS
+          ? `${s.comparable}/${MIN_PATIENTS} patient samples`
+          : unchecked > 0
+            ? `${count(unchecked, "patient row")} unchecked`
+            : null;
+  const qcState = s.qcRange
+    ? "QC outside reportable range"
+    : s.qcOpen
+      ? "QC incomplete"
+      : null;
+  const say = (...why: (string | null)[]) => {
+    const text = why.filter(Boolean).join("; ");
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  };
+  if (s.reason === "qc" || s.reason === "qc-rerun") {
+    const at = qc.flatMap((q, i) =>
+      q.status === "scored" && q.outcome === "over-sd" ? [i + 1] : []
+    );
+    const out = `QC outside ${QC_SD_LIMIT} SD at level${at.length > 1 ? "s" : ""} ${list(at)}`;
+    return s.reason === "qc-rerun"
+      ? `${out}; patients within TEa. Acceptable once QC is rerun; notify lead tech.`
+      : `${say(out, qcState, patients)}. Rerun QC; do not place in service yet.`;
+  }
+  const action = {
+    "samples-over": "Do not place in service until resolved.",
+    range: "Supervisor review required.",
+    incomplete: "Complete before release.",
+  }[s.reason];
+  return `${say(qcState, patients)}. ${action}`;
 }
 
 export function VerdictBanner({
@@ -112,86 +157,26 @@ export function VerdictBanner({
   demo,
   unchecked,
 }: VerdictBannerProps) {
-  const qcOpen = qc.some((q) => q.status !== "scored");
-  // An unfinished QC level or patient row never allows a clean Pass.
-  const overall: "PASS" | "FAIL" | "REVIEW" =
-    summary == null || (summary.overall === "PASS" && (qcOpen || unchecked > 0))
-      ? "REVIEW"
-      : summary.overall;
+  const { overall, comparable } = summary;
   const word =
     overall === "PASS" ? "Pass" : overall === "FAIL" ? "Fail" : "Review";
   const cls =
     overall === "PASS" ? "v-pass" : overall === "FAIL" ? "v-fail" : "v-review";
+  const subtitle = verdictText(summary, qc, unchecked);
 
-  const uncheckedText = unchecked
-    ? `${count(unchecked, "patient row")} unchecked`
-    : "";
-  const reason = summary && mainReason(summary, qc);
-  let subtitle: string;
-  if (overall === "FAIL") {
-    subtitle = `${reason}. Do not place in service.`;
-  } else if (overall === "REVIEW") {
-    const qcRange =
-      summary && summary.qcExcluded + summary.qcUndetermined > 0
-        ? "QC outside reportable range"
-        : null;
-    const why = [
-      ...new Set([
-        qcOpen ? "QC incomplete" : qcRange,
-        reason ?? uncheckedText,
-      ]),
-    ].filter(Boolean);
-    let action = reason
-      ? "Supervisor review required."
-      : "Complete before release.";
-    if (summary?.reason === "qc") {
-      // A QC shift that the patients do not share goes to the lead tech.
-      // Anything less settled goes back to the bench first.
-      if (
-        !qcOpen &&
-        unchecked === 0 &&
-        summary.ptUndetermined === 0 &&
-        summary.ptTotal > 0 &&
-        summary.ptPass === summary.ptTotal
-      ) {
-        why.push("patients within TEa");
-        action = "Lead tech review required.";
-      } else {
-        if (summary.ptPass < summary.ptTotal) why.push(patientsOver(summary));
-        action = "Rerun QC; do not place in service yet.";
-      }
-    }
-    subtitle = `${why.join("; ")}. ${action}`;
-  } else {
-    const patients =
-      summary!.ptTotal + summary!.ptExcluded > 0
-        ? "patients within TEa"
-        : "no patient samples";
-    subtitle = `QC within ${QC_SD_LIMIT} SD; ${patients}. Lot may be placed in service.`;
-  }
-
-  // Patient pairs left out of the counts; QC levels say so on their chips.
+  // Patient pairs left out of the level means, and rows not judged at all.
   const notes: string[] = [];
-  if (summary && summary.ptExcluded > 0) {
-    const below =
-      summary.excludedBelow -
-      qc.filter(
-        (q) =>
-          q.status === "scored" &&
-          q.outcome === "excluded" &&
-          q.oldSide === "below"
-      ).length;
-    const above = summary.ptExcluded - below;
-    if (below > 0)
-      notes.push(`${count(below, "patient pair")} excluded: below range`);
-    if (above > 0)
-      notes.push(`${count(above, "patient pair")} excluded: above range`);
-  }
-  if (summary && summary.ptUndetermined > 0)
+  const { excludedBelow, excludedAbove, undetermined } = summary;
+  if (excludedBelow > 0)
+    notes.push(`${count(excludedBelow, "patient pair")} excluded: below range`);
+  if (excludedAbove > 0)
+    notes.push(`${count(excludedAbove, "patient pair")} excluded: above range`);
+  if (undetermined > 0)
     notes.push(
-      `${count(summary.ptUndetermined, "patient pair needs", "patient pairs need")} review: out of range`
+      `${count(undetermined, "patient pair needs", "patient pairs need")} review: out of range`
     );
-  if (reason && uncheckedText) notes.push(uncheckedText);
+  if (unchecked > 0 && !subtitle.includes("unchecked"))
+    notes.push(`${count(unchecked, "patient row")} unchecked`);
 
   return (
     <div
@@ -210,50 +195,32 @@ export function VerdictBanner({
           <span className="small note">{notes.join(" · ")}</span>
         )}
       </div>
-      <div className="verdict-meta">
+      <div className="verdict-meta lot-meta">
         <div>
           <div className="vm-label">QC</div>
-          <ul className="qc-chips">
-            {qc.map((q, i) => {
-              const chip = chipFor(q);
-              return (
-                <li
-                  key={i}
-                  className={"qc-chip " + chip.cls}
-                  title={`QC level ${i + 1}: ${chip.name}`}
-                >
-                  <span aria-hidden="true">
-                    L{i + 1} <b>{chip.mark}</b>
-                  </span>
-                  <span className="sr-only">
-                    QC level {i + 1}: {chip.name}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <Chips
+            of="QC level"
+            items={qc.map((q, i) => [`L${i + 1}`, qcChip(q)])}
+          />
         </div>
         <div>
-          <div className="vm-label">Patients</div>
-          <div className="vm-value">
-            {summary?.ptPass ?? 0}
-            <span className="frac">/{summary?.ptTotal ?? 0}</span>
-          </div>
+          <div className="vm-label">Patient levels</div>
+          <Chips
+            of="Patient level"
+            items={summary.levels.map((l) => [
+              LEVEL_NAME[l.level],
+              levelChip(l),
+            ])}
+          />
         </div>
         <div>
-          <div className="vm-label">Patient fail rate</div>
+          <div className="vm-label">Samples</div>
           <div className="vm-value">
-            {summary && summary.ptTotal > 0
-              ? fmtPct(summary.ptFailRate, 0)
-              : "—"}
-          </div>
-        </div>
-        <div>
-          <div className="vm-label">Worst drift</div>
-          <div className="vm-value">
-            {summary && summary.qcTotal + summary.ptTotal > 0
-              ? fmtPct(summary.worst)
-              : "—"}
+            {comparable}
+            <span className="frac">
+              {comparable < MIN_PATIENTS ? "/" : "min "}
+              {MIN_PATIENTS}
+            </span>
           </div>
         </div>
       </div>
