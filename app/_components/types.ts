@@ -1,13 +1,8 @@
 import type { Analyte } from "../tea-data";
-import type {
-  PairOutcome,
-  RangeSide,
-  SampleKind,
-  SampleLabel,
-} from "../numeric";
+import type { PairOutcome, RangeSide } from "../numeric";
 
+/** One patient sample as typed. */
 export interface Row {
-  sample: SampleLabel;
   old: string;
   new: string;
 }
@@ -21,7 +16,6 @@ export interface Result {
   outcome: PairOutcome;
   oldSide: RangeSide | null;
   newSide: RangeSide | null;
-  kind: SampleKind;
 }
 
 export type { Analyte };

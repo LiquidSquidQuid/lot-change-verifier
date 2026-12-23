@@ -1,6 +1,6 @@
 import type { Analyte, Row, Result } from "./types";
 import { fmtPct, fmtNum, fmtRange } from "./utils";
-import { SAMPLE_OPTIONS, rangeSide, type SampleLabel } from "../numeric";
+import { rangeSide } from "../numeric";
 import { parseNum, isInvalidEntry, allowedRange, parsePaste } from "../entry";
 
 // Result label and cell style for an evaluated pair.
@@ -24,11 +24,7 @@ interface DataTableProps {
   rows: Row[];
   results: (Result | null)[];
   analyte: Analyte;
-  updateRow: (
-    i: number,
-    field: "old" | "new" | "sample",
-    val: string
-  ) => void;
+  updateRow: (i: number, field: "old" | "new", val: string) => void;
   onPaste: (start: number, col: "old" | "new", grid: string[][]) => void;
 }
 
@@ -116,33 +112,11 @@ export function DataTable({
               analyte.teaFixed != null &&
               res.absDiff > analyte.teaFixed;
             return (
-              <tr
-                key={i}
-                className={
-                  (hasInput ? "has-input" : "") +
-                  (r.sample.startsWith("QC") ? " is-qc" : "")
-                }
-              >
+              <tr key={i} className={hasInput ? "has-input" : ""}>
                 <td className="idx-cell">
                   {String(i + 1).padStart(2, "0")}
                 </td>
-                <td className="input-cell">
-                  <select
-                    className="cell-select"
-                    value={r.sample}
-                    aria-label={`Sample type row ${i + 1}`}
-                    onChange={(e) =>
-                      updateRow(i, "sample", e.target.value as SampleLabel)
-                    }
-                  >
-                    {SAMPLE_OPTIONS.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="print-only print-val">{r.sample}</span>
-                </td>
+                <td className="sample-cell">Patient</td>
                 <td className="input-cell">
                   <input
                     className={"cell-input" + (badOld ? " invalid" : "")}
@@ -154,7 +128,6 @@ export function DataTable({
                     aria-label={`Old lot value row ${i + 1}`}
                     aria-invalid={badOld ? "true" : undefined}
                     data-cell={`old-${i}`}
-                    {...(i === 0 ? { "data-first-cell": "" } : {})}
                     placeholder="—"
                   />
                   <span className="print-only print-val print-num">{r.old}</span>

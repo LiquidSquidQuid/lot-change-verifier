@@ -8,6 +8,7 @@ import { Strip } from "./_components/Strip";
 import { Picker } from "./_components/Picker";
 import { AnalyteCard } from "./_components/AnalyteCard";
 import { SectionHeader } from "./_components/SectionHeader";
+import { QcTable } from "./_components/QcTable";
 import { DataTable } from "./_components/DataTable";
 import { TableActions } from "./_components/TableActions";
 import { VerdictBanner } from "./_components/VerdictBanner";
@@ -27,7 +28,7 @@ import {
   PrintSignature,
   PrintFooter,
 } from "./_components/PrintRecord";
-import { demoValuesFor, todayISO } from "./_components/utils";
+import { demoQcFor, demoValuesFor, todayISO } from "./_components/utils";
 import { parseNum, isInvalidEntry, MAX_ROWS } from "./entry";
 import type { Row, Result } from "./_components/types";
 import {
@@ -36,22 +37,27 @@ import {
   type QualRow,
 } from "./qualitative";
 import {
+  QC_FIELDS,
   SAMPLE_OPTIONS,
   defaultSample,
+  emptyQcRow,
+  evaluateQc,
   judgePair,
+  migratePairedRows,
   rangeSide,
   sampleKind,
   summarizeNumeric,
+  type NumericOutcome,
+  type QcField,
+  type QcRow,
   type SampleLabel,
 } from "./numeric";
 
 const ROW_COUNT = 10;
-const EMPTY_ROWS = (qcLevels: number): Row[] =>
-  Array.from({ length: ROW_COUNT }, (_, i) => ({
-    sample: defaultSample(i, qcLevels),
-    old: "",
-    new: "",
-  }));
+const EMPTY_ROWS = (): Row[] =>
+  Array.from({ length: ROW_COUNT }, () => ({ old: "", new: "" }));
+const EMPTY_QC_ROWS = (qcLevels: number): QcRow[] =>
+  Array.from({ length: qcLevels }, emptyQcRow);
 const EMPTY_QUAL_ROWS = (qcLevels: number): QualRow[] =>
   emptyQualRows().map((r, i) => {
     const sample = defaultSample(i, qcLevels);
@@ -73,6 +79,7 @@ const SESSION_KEY = "lcv-session";
 
 interface SavedSession {
   analyte: Analyte;
+  qcRows: QcRow[];
   rows: Row[];
   qualRows: QualRow[];
   study: StudyInfo;
@@ -82,7 +89,8 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 
-// Returns null for anything missing, stale or malformed.
+// Returns null for anything missing, stale or malformed. Version 1 sessions,
+// which kept QC in the paired rows, are converted.
 function parseSession(raw: string | null): SavedSession | null {
   if (!raw) return null;
   let d: unknown;
@@ -91,7 +99,7 @@ function parseSession(raw: string | null): SavedSession | null {
   } catch {
     return null;
   }
-  if (!isObj(d) || d.v !== 1 || !isStr(d.analyte)) return null;
+  if (!isObj(d) || (d.v !== 1 && d.v !== 2) || !isStr(d.analyte)) return null;
   const analyte = TEA_DATA.find((a) => a.name === d.analyte);
   if (!analyte) return null;
 
@@ -103,13 +111,36 @@ function parseSession(raw: string | null): SavedSession | null {
     !rawRows.every((r) => isObj(r) && isStr(r.old) && isStr(r.new))
   )
     return null;
-  const rows: Row[] = rawRows.map((r, i) => ({
-    sample: isSample(r.sample)
-      ? r.sample
-      : defaultSample(i, analyte.qcLevels),
-    old: r.old as string,
-    new: r.new as string,
-  }));
+  let rows: Row[];
+  let qcRows: QcRow[];
+  if (d.v === 1) {
+    ({ rows, qcRows } = migratePairedRows(
+      rawRows.map((r, i) => ({
+        sample: isSample(r.sample)
+          ? r.sample
+          : defaultSample(i, analyte.qcLevels),
+        old: r.old,
+        new: r.new,
+      })),
+      analyte.qcLevels
+    ));
+    while (rows.length < ROW_COUNT) rows.push({ old: "", new: "" });
+  } else {
+    const rawQc = d.qcRows;
+    if (
+      !Array.isArray(rawQc) ||
+      !rawQc.every((r) => isObj(r) && QC_FIELDS.every((f) => isStr(r[f])))
+    )
+      return null;
+    rows = rawRows.map((r) => ({ old: r.old, new: r.new }));
+    // Always one row per level the analyte has now.
+    qcRows = EMPTY_QC_ROWS(analyte.qcLevels).map((blank, i) => {
+      const r = rawQc[i];
+      return r
+        ? { mean: r.mean, sd: r.sd, rep1: r.rep1, rep2: r.rep2, rep3: r.rep3 }
+        : blank;
+    });
+  }
 
   const calls = ["", "POS", "NEG"];
   const rawQual = d.qualRows;
@@ -161,7 +192,7 @@ function parseSession(raw: string | null): SavedSession | null {
     performedBy: st.performedBy,
     date: /^\d{4}-\d{2}-\d{2}$/.test(st.date) ? st.date : todayISO(),
   };
-  return { analyte, rows, qualRows, study };
+  return { analyte, qcRows, rows, qualRows, study };
 }
 
 export default function Page() {
@@ -169,7 +200,8 @@ export default function Page() {
   const [selected, setSelected] = useState<Analyte | null>(null);
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
-  const [rows, setRows] = useState<Row[]>(() => EMPTY_ROWS(0));
+  const [qcRows, setQcRows] = useState<QcRow[]>([]);
+  const [rows, setRows] = useState<Row[]>(EMPTY_ROWS);
   const [qualRows, setQualRows] = useState<QualRow[]>(() => EMPTY_QUAL_ROWS(0));
   const [isDemo, setIsDemo] = useState(false);
   const [study, setStudy] = useState<StudyInfo>(emptyStudy);
@@ -212,6 +244,7 @@ export default function Page() {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore of the saved session after hydration
         setSelected(saved.analyte);
         setSearch(saved.analyte.name);
+        setQcRows(saved.qcRows);
         setRows(saved.rows);
         setQualRows(saved.qualRows);
         setStudy(saved.study);
@@ -234,8 +267,9 @@ export default function Page() {
         localStorage.setItem(
           SESSION_KEY,
           JSON.stringify({
-            v: 1,
+            v: 2,
             analyte: selected.name,
+            qcRows,
             rows,
             qualRows,
             study,
@@ -245,7 +279,7 @@ export default function Page() {
     } catch {
       // ignore (storage full or unavailable)
     }
-  }, [sessionLoaded, isDemo, selected, rows, qualRows, study]);
+  }, [sessionLoaded, isDemo, selected, qcRows, rows, qualRows, study]);
 
   // Stamp the print time just before printing (Ctrl/Cmd+P or the button)
   const stampPrintTime = useCallback(() => {
@@ -323,7 +357,13 @@ export default function Page() {
     [grouped]
   );
 
-  // Derived: results (preserves null for positional indexing)
+  // Derived: one result per QC level
+  const qcResults = useMemo(
+    () => (selected ? qcRows.map((r) => evaluateQc(r, selected)) : []),
+    [qcRows, selected]
+  );
+
+  // Derived: patient results (preserves null for positional indexing)
   const results = useMemo((): (Result | null)[] => {
     if (!selected) return [];
     return rows.map((r, i) => {
@@ -342,7 +382,6 @@ export default function Page() {
         outcome: judgePair(o, n, selected),
         oldSide: rangeSide(o, selected),
         newSide: rangeSide(n, selected),
-        kind: sampleKind(r.sample),
       };
     });
   }, [rows, selected]);
@@ -354,35 +393,39 @@ export default function Page() {
     [isQual, qualRows]
   );
 
-  // Rows that cannot be evaluated: a non-numeric entry, or only one side filled
-  const { unread, incomplete } = useMemo(() => {
-    let unread = 0;
-    let incomplete = 0;
-    rows.forEach((r) => {
-      if (isInvalidEntry(r.old) || isInvalidEntry(r.new)) unread++;
-      else if ((r.old.trim() === "") !== (r.new.trim() === "")) incomplete++;
-    });
-    return { unread, incomplete };
-  }, [rows]);
+  // Patient rows that cannot be evaluated: a non-numeric entry, or only one
+  // side filled
+  const unchecked = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          isInvalidEntry(r.old) ||
+          isInvalidEntry(r.new) ||
+          (r.old.trim() === "") !== (r.new.trim() === "")
+      ).length,
+    [rows]
+  );
 
   // Derived: summary with worst drift
   const summary = useMemo(() => {
-    const valid = results.filter((r): r is Result => r !== null);
-    return summarizeNumeric(
-      valid.map(({ kind, outcome, pctDiff, oldSide }) => ({
-        kind,
-        outcome,
-        pctDiff,
-        oldSide,
-      }))
-    );
-  }, [results]);
+    const outcomes: NumericOutcome[] = [];
+    for (const q of qcResults)
+      if (q.status === "scored") outcomes.push({ kind: "QC", ...q });
+    for (const r of results) if (r) outcomes.push({ kind: "Patient", ...r });
+    return summarizeNumeric(outcomes);
+  }, [qcResults, results]);
+
+  const anyNumericEntry =
+    summary != null ||
+    unchecked > 0 ||
+    qcResults.some((q) => q.status !== "empty");
 
   // Actions
   const selectAnalyte = useCallback(
     (a: Analyte) => {
       if (a.name !== selected?.name) {
-        setRows(EMPTY_ROWS(a.qcLevels));
+        setQcRows(EMPTY_QC_ROWS(a.qcLevels));
+        setRows(EMPTY_ROWS());
         setQualRows(EMPTY_QUAL_ROWS(a.qcLevels));
         setIsDemo(false);
       }
@@ -408,7 +451,8 @@ export default function Page() {
   const clearAll = () => {
     setSelected(null);
     setSearch("");
-    setRows(EMPTY_ROWS(0));
+    setQcRows([]);
+    setRows(EMPTY_ROWS());
     setQualRows(EMPTY_QUAL_ROWS(0));
     setIsDemo(false);
     setActiveIdx(0);
@@ -426,11 +470,31 @@ export default function Page() {
 
   const qcLevels = selected?.qcLevels ?? 0;
 
-  const updateRow = (
-    i: number,
-    field: "old" | "new" | "sample",
-    val: string
-  ) => {
+  const updateQcRow = (i: number, field: QcField, val: string) => {
+    setIsDemo(false);
+    setQcRows((prev) =>
+      prev.map((r, k) => (k === i ? { ...r, [field]: val } : r))
+    );
+  };
+
+  // Fills across and down from the focused cell; anything past the last level
+  // or column has nowhere to go and is dropped.
+  const pasteQc = (start: number, field: QcField, grid: string[][]) => {
+    setIsDemo(false);
+    const col = QC_FIELDS.indexOf(field);
+    setQcRows((prev) =>
+      prev.map((r, k) => {
+        const next = { ...r };
+        grid[k - start]?.forEach((cell, c) => {
+          const f = QC_FIELDS[col + c];
+          if (f) next[f] = cell;
+        });
+        return next;
+      })
+    );
+  };
+
+  const updateRow = (i: number, field: "old" | "new", val: string) => {
     setIsDemo(false);
     setRows((prev) => {
       const copy = [...prev];
@@ -466,16 +530,8 @@ export default function Page() {
       return;
     }
     if (selected) {
-      const demo = demoValuesFor(selected);
-      setRows(
-        demo
-          .slice(0, ROW_COUNT)
-          .map((r, i) => ({
-            sample: rows[i]?.sample ?? defaultSample(i, qcLevels),
-            old: String(r.old),
-            new: String(r.new),
-          }))
-      );
+      setQcRows(demoQcFor(selected));
+      setRows(demoValuesFor(selected));
       setIsDemo(true);
     }
   };
@@ -483,7 +539,10 @@ export default function Page() {
   const onClearRows = () => {
     setIsDemo(false);
     if (isQual) setQualRows(EMPTY_QUAL_ROWS(qcLevels));
-    else setRows(EMPTY_ROWS(qcLevels));
+    else {
+      setQcRows(EMPTY_QC_ROWS(qcLevels));
+      setRows(EMPTY_ROWS());
+    }
   };
 
   const addRow = () => {
@@ -509,11 +568,7 @@ export default function Page() {
         const extra = Math.max(0, Math.min(5, MAX_ROWS - prev.length));
         return [
           ...prev,
-          ...Array.from({ length: extra }, (_, k) => ({
-            sample: defaultSample(prev.length + k, qcLevels),
-            old: "",
-            new: "",
-          })),
+          ...Array.from({ length: extra }, () => ({ old: "", new: "" })),
         ];
       });
     }
@@ -530,14 +585,9 @@ export default function Page() {
       grid.forEach((cells, i) => {
         const t = startRow + i;
         if (t >= MAX_ROWS) return;
-        while (copy.length <= t)
-          copy.push({
-            sample: defaultSample(copy.length, qcLevels),
-            old: "",
-            new: "",
-          });
+        while (copy.length <= t) copy.push({ old: "", new: "" });
         if (cells.length >= 2) {
-          copy[t] = { sample: copy[t].sample, old: cells[0], new: cells[1] };
+          copy[t] = { old: cells[0], new: cells[1] };
         } else {
           copy[t] = { ...copy[t], [col]: cells[0] };
         }
@@ -645,12 +695,6 @@ export default function Page() {
               <SectionHeader
                 num="04"
                 title="Paired Results"
-                helper={
-                  <>
-                    Enter the old and new lot call for each QC level and
-                    patient sample.
-                  </>
-                }
               />
 
               {isDemo && (
@@ -685,11 +729,10 @@ export default function Page() {
             <>
             <SectionHeader
               num="04"
-              title="Paired Values"
+              title="QC Comparison"
               helper={
                 <>
-                  Enter <kbd>old</kbd> and <kbd>new</kbd> lot results. Press{" "}
-                  <kbd>Tab</kbd> to advance.
+                  <kbd>Tab</kbd> across · <kbd>Enter</kbd> down
                 </>
               }
             />
@@ -699,6 +742,16 @@ export default function Page() {
                 Demo data · not QC or patient results
               </div>
             )}
+
+            <QcTable
+              rows={qcRows}
+              results={qcResults}
+              analyte={selected}
+              updateRow={updateQcRow}
+              onPaste={pasteQc}
+            />
+
+            <SectionHeader num="05" title="Patient Comparison" />
 
             <DataTable
               rows={rows}
@@ -715,16 +768,17 @@ export default function Page() {
               atMax={rows.length >= MAX_ROWS}
               onPrint={onPrint}
               count={results.filter(Boolean).length}
+              noun="patient rows"
             />
 
-            {(summary || unread + incomplete > 0) && (
+            {anyNumericEntry && (
               <VerdictBanner
-                key={`${summary?.overall ?? "NONE"}-${summary?.total ?? 0}-${unread + incomplete > 0 ? "unchecked" : "ok"}`}
+                key={`${summary?.overall ?? "NONE"}-${summary?.total ?? 0}-${unchecked > 0 ? "unchecked" : "ok"}`}
                 summary={summary}
+                qc={qcResults}
                 showSig={showSig}
                 demo={isDemo}
-                unread={unread}
-                incomplete={incomplete}
+                unchecked={unchecked}
               />
             )}
             </>

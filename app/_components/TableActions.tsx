@@ -4,6 +4,8 @@ interface TableActionsProps {
   onClear: () => void;
   onAddRow: () => void;
   count: number;
+  /** What the row count refers to. */
+  noun?: string;
   rowCount: number;
   onPrint: () => void;
   atMax: boolean;
@@ -13,6 +15,7 @@ export function TableActions({
   onClear,
   onAddRow,
   count,
+  noun = "rows",
   rowCount,
   onPrint,
   atMax,
@@ -21,7 +24,7 @@ export function TableActions({
     <div className="table-actions">
       <div className="grp">
         <span>
-          {count} of {rowCount} rows entered
+          {count} of {rowCount} {noun} entered
         </span>
       </div>
       <div className="grp">

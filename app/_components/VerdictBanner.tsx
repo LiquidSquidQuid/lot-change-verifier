@@ -1,106 +1,197 @@
-import type { NumericSummary } from "../numeric";
-import { fmtPct } from "./utils";
+import {
+  QC_SD_LIMIT,
+  type NumericSummary,
+  type QcOutcome,
+  type QcResult,
+} from "../numeric";
+import { fmtPct, keepTEa } from "./utils";
 
 interface VerdictBannerProps {
   summary: NumericSummary | null;
+  /** One result per QC level of the analyte. */
+  qc: QcResult[];
   showSig: boolean;
   demo?: boolean;
-  /** Rows with an entry that is not a plain number. */
-  unread?: number;
-  /** Rows with only one of old/new filled. */
-  incomplete?: number;
+  /** Patient rows with a bad entry or only one of old/new filled. */
+  unchecked: number;
 }
 
-function uncheckedSentence(n: number): string {
-  return `${n} ${n === 1 ? "row" : "rows"} could not be checked. Correct or clear ${n === 1 ? "it" : "them"} before release.`;
-}
-
-const pairs = (n: number) => `${n} ${n === 1 ? "pair" : "pairs"}`;
-
-// Plain account of the pairs left out of the pass/fail count, and why.
-function rangeSentences(s: NumericSummary): string {
-  const out: string[] = [];
-  const excluded = s.excludedBelow + s.excludedAbove;
-  if (excluded > 0) {
-    const why =
-      s.excludedAbove === 0
-        ? "both results below the reportable limit"
-        : s.excludedBelow === 0
-          ? "both results above the reportable limit"
-          : `both results outside the reportable range (${s.excludedBelow} below, ${s.excludedAbove} above)`;
-    out.push(`${pairs(excluded)} excluded: ${why}.`);
+// Compact state of one QC level. The mark carries the meaning without colour;
+// the name spells it out for screen readers and on hover.
+function chipFor(res: QcResult): { mark: string; name: string; cls: string } {
+  switch (res.status) {
+    case "empty":
+      return { mark: "—", name: "not entered", cls: "todo" };
+    case "invalid":
+      return { mark: "!", name: "check entry", cls: "todo" };
+    case "incomplete":
+      return {
+        mean: { mark: "no mean", name: "30-day mean missing", cls: "todo" },
+        sd: { mark: "no SD", name: "30-day SD missing", cls: "todo" },
+        reps: {
+          mark: `${res.reps}/3`,
+          name: `${res.reps} of 3 replicates`,
+          cls: "todo",
+        },
+      }[res.needs];
+    case "scored":
+      switch (res.outcome) {
+        case "pass":
+          return { mark: "✓", name: "pass", cls: "pass" };
+        case "over-sd":
+          return {
+            mark: `> ${QC_SD_LIMIT} SD`,
+            name: `mean outside ${QC_SD_LIMIT} SD`,
+            cls: "review",
+          };
+        case "over-tea":
+          return { mark: "> TEa", name: "mean over TEa", cls: "review" };
+        case "undetermined":
+          return { mark: "range?", name: "out-of-range result", cls: "review" };
+        case "excluded":
+          return res.oldSide === "above"
+            ? { mark: "> range", name: "above range", cls: "review" }
+            : { mark: "< range", name: "below range", cls: "review" };
+      }
   }
-  if (s.qcExcluded > 0)
-    out.push(`QC could not be checked for ${pairs(s.qcExcluded)}.`);
-  const undetermined = s.qcUndetermined + s.ptUndetermined;
-  if (undetermined > 0)
-    out.push(
-      `${pairs(undetermined)} ${undetermined === 1 ? "needs" : "need"} review: one result is outside the reportable range.`
-    );
-  return out.join(" ");
 }
 
-function baseSubtitle(s: NumericSummary): string {
-  const range = rangeSentences(s);
-  const qcUnsettled = s.qcExcluded + s.qcUndetermined;
-  let text: string;
-  if (s.reason === "ok") {
-    text = range
-      ? "All comparable pairs within TEa. Lot may be placed in service."
-      : "All QC and patient values within TEa. Lot may be placed in service.";
-  } else if (s.reason === "none-comparable") {
-    text = "No comparable pairs. Supervisor review required before release.";
-  } else if (s.reason === "no-comparable-patients") {
-    text =
-      "No comparable patient pairs. Supervisor review required before release.";
-  } else if (s.reason === "range") {
-    text =
-      "Comparable pairs within TEa. Supervisor review required before release.";
-  } else if (s.reason === "qc") {
-    const n = s.qcTotal - s.qcPass;
-    text = `QC outside TEa at ${n} level${n === 1 ? "" : "s"}. Do not place in service.`;
-  } else if (s.reason === "patients-over") {
-    text = `More than 20% of ${range ? "comparable " : ""}patient samples exceed TEa. Do not place in service.`;
-  } else {
-    const n = s.ptTotal - s.ptPass;
-    text = `${qcUnsettled > 0 ? "" : "QC within TEa; "}${n} patient sample${n === 1 ? "" : "s"} ${n === 1 ? "exceeds" : "exceed"} TEa. Supervisor review required before release.`;
+const count = (n: number, one: string, many = one + "s") =>
+  `${n} ${n === 1 ? one : many}`;
+
+// "level 2", "levels 1 and 2" for the QC levels with the given outcome.
+function levelsWith(qc: QcResult[], outcome: QcOutcome): string | null {
+  const n = qc.flatMap((q, i) =>
+    q.status === "scored" && q.outcome === outcome ? [i + 1] : []
+  );
+  if (n.length === 0) return null;
+  if (n.length === 1) return `level ${n[0]}`;
+  return `levels ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+}
+
+function qcReason(qc: QcResult[]): string {
+  const sd = levelsWith(qc, "over-sd");
+  const tea = levelsWith(qc, "over-tea");
+  return (
+    "QC mean " +
+    [sd && `outside ${QC_SD_LIMIT} SD at ${sd}`, tea && `over TEa at ${tea}`]
+      .filter(Boolean)
+      .join(", ")
+  );
+}
+
+const patientsOver = (s: NumericSummary) =>
+  `${count(s.ptTotal - s.ptPass, "patient sample exceeds", "patient samples exceed")} TEa`;
+
+// Why the lot is not a Pass, or null when the scored results are all clean.
+function mainReason(s: NumericSummary, qc: QcResult[]): string | null {
+  switch (s.reason) {
+    case "ok":
+      return null;
+    case "qc":
+      return qcReason(qc);
+    case "patients-over":
+      return `Over 20% of ${s.ptExcluded + s.ptUndetermined > 0 ? "comparable " : ""}patient samples exceed TEa`;
+    case "patients-some":
+      return patientsOver(s);
+    case "none-comparable":
+      return "No comparable results";
+    case "no-comparable-patients":
+      return "No comparable patient results";
+    case "range":
+      return s.qcExcluded + s.qcUndetermined > 0
+        ? "QC outside reportable range"
+        : "Patient result outside reportable range";
   }
-  if (range) text += " " + range;
-  if (s.qcTotal + qcUnsettled === 0) text += " No QC rows entered.";
-  if (s.ptTotal + s.ptExcluded + s.ptUndetermined === 0)
-    text += " No patient rows entered.";
-  return text;
 }
 
 export function VerdictBanner({
   summary,
+  qc,
   showSig,
   demo,
-  unread = 0,
-  incomplete = 0,
+  unchecked,
 }: VerdictBannerProps) {
-  const unchecked = unread + incomplete;
-  // Rows that could not be checked never allow a clean Pass.
+  const qcOpen = qc.some((q) => q.status !== "scored");
+  // An unfinished QC level or patient row never allows a clean Pass.
   const overall: "PASS" | "FAIL" | "REVIEW" =
-    summary == null
+    summary == null || (summary.overall === "PASS" && (qcOpen || unchecked > 0))
       ? "REVIEW"
-      : summary.overall === "PASS" && unchecked > 0
-        ? "REVIEW"
-        : summary.overall;
+      : summary.overall;
   const word =
     overall === "PASS" ? "Pass" : overall === "FAIL" ? "Fail" : "Review";
   const cls =
     overall === "PASS" ? "v-pass" : overall === "FAIL" ? "v-fail" : "v-review";
-  const base =
-    summary == null
-      ? ""
-      : summary.overall === "PASS" && unchecked > 0
-        ? rangeSentences(summary)
-        : baseSubtitle(summary);
-  const subtitle =
-    unchecked > 0
-      ? (base ? base + " " : "") + uncheckedSentence(unchecked)
-      : base;
+
+  const uncheckedText = unchecked
+    ? `${count(unchecked, "patient row")} unchecked`
+    : "";
+  const reason = summary && mainReason(summary, qc);
+  let subtitle: string;
+  if (overall === "FAIL") {
+    subtitle = `${reason}. Do not place in service.`;
+  } else if (overall === "REVIEW") {
+    const qcRange =
+      summary && summary.qcExcluded + summary.qcUndetermined > 0
+        ? "QC outside reportable range"
+        : null;
+    const why = [
+      ...new Set([
+        qcOpen ? "QC incomplete" : qcRange,
+        reason ?? uncheckedText,
+      ]),
+    ].filter(Boolean);
+    let action = reason
+      ? "Supervisor review required."
+      : "Complete before release.";
+    if (summary?.reason === "qc") {
+      // A QC shift that the patients do not share goes to the lead tech.
+      // Anything less settled goes back to the bench first.
+      if (
+        !qcOpen &&
+        unchecked === 0 &&
+        summary.ptUndetermined === 0 &&
+        summary.ptTotal > 0 &&
+        summary.ptPass === summary.ptTotal
+      ) {
+        why.push("patients within TEa");
+        action = "Lead tech review required.";
+      } else {
+        if (summary.ptPass < summary.ptTotal) why.push(patientsOver(summary));
+        action = "Rerun QC; do not place in service yet.";
+      }
+    }
+    subtitle = `${why.join("; ")}. ${action}`;
+  } else {
+    const patients =
+      summary!.ptTotal + summary!.ptExcluded > 0
+        ? "patients within TEa"
+        : "no patient samples";
+    subtitle = `QC within ${QC_SD_LIMIT} SD; ${patients}. Lot may be placed in service.`;
+  }
+
+  // Patient pairs left out of the counts; QC levels say so on their chips.
+  const notes: string[] = [];
+  if (summary && summary.ptExcluded > 0) {
+    const below =
+      summary.excludedBelow -
+      qc.filter(
+        (q) =>
+          q.status === "scored" &&
+          q.outcome === "excluded" &&
+          q.oldSide === "below"
+      ).length;
+    const above = summary.ptExcluded - below;
+    if (below > 0)
+      notes.push(`${count(below, "patient pair")} excluded: below range`);
+    if (above > 0)
+      notes.push(`${count(above, "patient pair")} excluded: above range`);
+  }
+  if (summary && summary.ptUndetermined > 0)
+    notes.push(
+      `${count(summary.ptUndetermined, "patient pair needs", "patient pairs need")} review: out of range`
+    );
+  if (reason && uncheckedText) notes.push(uncheckedText);
 
   return (
     <div
@@ -114,15 +205,33 @@ export function VerdictBanner({
       )}
       <div className="verdict-stamp">
         {word}.
-        <span className="small">{subtitle}</span>
+        <span className="small">{keepTEa(subtitle)}</span>
+        {notes.length > 0 && (
+          <span className="small note">{notes.join(" · ")}</span>
+        )}
       </div>
       <div className="verdict-meta">
         <div>
           <div className="vm-label">QC</div>
-          <div className="vm-value">
-            {summary?.qcPass ?? 0}
-            <span className="frac">/{summary?.qcTotal ?? 0}</span>
-          </div>
+          <ul className="qc-chips">
+            {qc.map((q, i) => {
+              const chip = chipFor(q);
+              return (
+                <li
+                  key={i}
+                  className={"qc-chip " + chip.cls}
+                  title={`QC level ${i + 1}: ${chip.name}`}
+                >
+                  <span aria-hidden="true">
+                    L{i + 1} <b>{chip.mark}</b>
+                  </span>
+                  <span className="sr-only">
+                    QC level {i + 1}: {chip.name}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </div>
         <div>
           <div className="vm-label">Patients</div>
@@ -142,7 +251,7 @@ export function VerdictBanner({
         <div>
           <div className="vm-label">Worst drift</div>
           <div className="vm-value">
-            {summary && summary.passing + summary.failing > 0
+            {summary && summary.qcTotal + summary.ptTotal > 0
               ? fmtPct(summary.worst)
               : "—"}
           </div>

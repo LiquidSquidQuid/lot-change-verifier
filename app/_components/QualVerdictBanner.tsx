@@ -24,19 +24,18 @@ export function QualVerdictBanner({
         ? "v-fail"
         : "v-review";
   let subtitle: string;
+  let note = "";
   if (summary.overall === "FAIL") {
-    subtitle = `Old and new lot disagree on ${summary.disagree} sample${summary.disagree === 1 ? "" : "s"}. Do not place in service.`;
+    subtitle = `${summary.disagree} ${summary.disagree === 1 ? "sample disagrees" : "samples disagree"}. Do not place in service.`;
   } else if (summary.overall === "REVIEW") {
     subtitle =
       summary.missingSide === "both" || summary.missingSide === null
         ? "No completed samples."
-        : `All samples agree, but no known ${summary.missingSide} sample was run. Run one before release.`;
+        : `No known ${summary.missingSide} sample. Run one before release.`;
   } else {
-    subtitle =
-      "All samples agree, with positive and negative both covered. Lot may be placed in service." +
-      (summary.qcOnlySide
-        ? ` The ${summary.qcOnlySide} side is covered by QC only.`
-        : "");
+    subtitle = "All samples agree. Lot may be placed in service.";
+    if (summary.qcOnlySide)
+      note = `${summary.qcOnlySide} side covered by QC only`;
   }
 
   return (
@@ -51,6 +50,7 @@ export function QualVerdictBanner({
       <div className="verdict-stamp">
         {word}.
         <span className="small">{subtitle}</span>
+        {note && <span className="small note">{note}</span>}
       </div>
       <div className="verdict-meta">
         <div>

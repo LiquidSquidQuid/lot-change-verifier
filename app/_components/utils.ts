@@ -1,6 +1,8 @@
 import type { Analyte } from "../tea-data";
 import type React from "react";
 import { createElement } from "react";
+import { allowedRange } from "../entry";
+import { decimals, type QcRow } from "../numeric";
 
 export function fmtPct(v: number | null | undefined, digits = 1): string {
   if (v == null || !isFinite(v)) return "—";
@@ -21,12 +23,32 @@ export function fmtNum(v: number | null | undefined): string {
 // is non-negative (a concentration), a negative lower bound is clamped to 0.
 export function fmtRange(lo: number, hi: number, oldText: string): string {
   if (!isFinite(lo) || !isFinite(hi)) return "—";
-  const t = oldText.trim();
-  const dot = t.indexOf(".");
-  const typed = dot < 0 ? 0 : t.length - dot - 1;
-  const d = Math.min(3, typed + 1);
-  const low = Number(t) >= 0 && lo < 0 ? 0 : lo;
+  const d = Math.min(3, decimals(oldText) + 1);
+  const low = Number(oldText) >= 0 && lo < 0 ? 0 : lo;
   return `${low.toFixed(d)} – ${hi.toFixed(d)}`;
+}
+
+// New-lot QC mean: one decimal more than the most precise replicate, max 4.
+export function fmtQcMean(v: number, reps: string[]): string {
+  return v.toFixed(Math.min(4, Math.max(...reps.map(decimals)) + 1));
+}
+
+// Signed difference in SDs without the unit, e.g. "+1.25".
+export function fmtSdDiff(v: number): string {
+  if (!isFinite(v)) return "—";
+  const t = Math.abs(v).toFixed(2);
+  return (Number(t) === 0 ? "" : v > 0 ? "+" : "−") + t;
+}
+
+// Keeps "TEa" in its real case inside text that CSS sets in capitals.
+export function keepTEa(text: string): React.ReactNode {
+  return text
+    .split(/(TEa)/)
+    .map((part, i) =>
+      part === "TEa"
+        ? createElement("span", { key: i, className: "keep-case" }, part)
+        : part
+    );
 }
 
 // Today's date in local time as YYYY-MM-DD (the value format of <input type="date">).
@@ -73,9 +95,7 @@ function round(v: number, a: Analyte): string {
   return v.toFixed(d);
 }
 
-export function demoValuesFor(
-  a: Analyte
-): { old: string; new: string }[] {
+function demoBase(a: Analyte): number {
   const baseMap: Record<string, number> = {
     Glucose: 95,
     Sodium: 138,
@@ -90,16 +110,48 @@ export function demoValuesFor(
     "Hemoglobin A1c": 5.6,
     "Vitamin D, 25-OH": 32,
   };
-  let base =
+  const base =
     baseMap[a.name] ?? (a.teaFixed ? Math.max(5, a.teaFixed * 8) : 50);
   // Keep demo values inside the reportable range.
-  if (a.highLimit != null && base * 1.5 > a.highLimit) base = a.highLimit / 2;
+  return a.highLimit != null && base * 1.5 > a.highLimit
+    ? a.highLimit / 2
+    : base;
+}
 
+function demoRng(a: Analyte): (i: number) => number {
   const seed = a.name.length * 7;
-  const rng = (i: number) => {
+  return (i) => {
     const x = Math.sin(seed + i * 13) * 10000;
     return x - Math.floor(x);
   };
+}
+
+// One 30-day mean, SD and triplicate per QC level, all within 2 SD and TEa.
+export function demoQcFor(a: Analyte): QcRow[] {
+  const base = demoBase(a);
+  const rng = demoRng(a);
+  return Array.from({ length: a.qcLevels }, (_, i) => {
+    const mean = round(base * [0.7, 1, 1.4][i], a);
+    const range = allowedRange(Number(mean), a);
+    const sd = range ? (range.hi - Number(mean)) / 5 : 0;
+    const d = decimals(mean) + 1;
+    const rep = (k: number) =>
+      (Number(mean) + sd * 3 * (rng(200 + i * 10 + k) - 0.5)).toFixed(d);
+    return {
+      mean,
+      sd: sd.toFixed(d),
+      rep1: rep(0),
+      rep2: rep(1),
+      rep3: rep(2),
+    };
+  });
+}
+
+export function demoValuesFor(
+  a: Analyte
+): { old: string; new: string }[] {
+  const base = demoBase(a);
+  const rng = demoRng(a);
 
   return Array(8)
     .fill(null)

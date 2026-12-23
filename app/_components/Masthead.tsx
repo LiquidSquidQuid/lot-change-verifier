@@ -16,7 +16,7 @@ export function Masthead() {
       <div className="meta">
         <div className="meta-item">
           <span>Standard</span>
-          <span>TEa v{TEA_VERSION}</span>
+          <span className="keep-case">TEa v{TEA_VERSION}</span>
         </div>
         <div className="meta-item">
           <span>Regulation</span>

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 interface SectionHeaderProps {
   num: string;
   title: string;
-  helper: ReactNode;
+  helper?: ReactNode;
 }
 
 export function SectionHeader({ num, title, helper }: SectionHeaderProps) {
@@ -13,7 +13,7 @@ export function SectionHeader({ num, title, helper }: SectionHeaderProps) {
         <span className="num">{num}</span>
         {title}
       </h2>
-      <div className="helper">{helper}</div>
+      {helper && <div className="helper">{helper}</div>}
     </div>
   );
 }

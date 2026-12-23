@@ -1,6 +1,8 @@
 import type { Analyte } from "./types";
 import { SectionHeader } from "./SectionHeader";
+import { keepTEa } from "./utils";
 import { TEA_VERSION } from "../tea-data";
+import { QC_SD_LIMIT } from "../numeric";
 
 interface AnalyteCardProps {
   analyte: Analyte;
@@ -47,7 +49,7 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
       <SectionHeader
         num="03"
         title="Acceptance Criteria"
-        helper={<>Per TEa Reference Database v{TEA_VERSION}</>}
+        helper={keepTEa(`Total Allowable Error (TEa) v${TEA_VERSION}`)}
       />
       <div className="analyte-card has-basis">
         <div className="cell">
@@ -83,6 +85,7 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
                 ? "At least 1 positive and 1 negative"
                 : analyte.criterion}
             </span>
+            {!isQual && <span className="sub">QC: ±{QC_SD_LIMIT} SD</span>}
           </div>
         </div>
         <div className="cell">
@@ -99,9 +102,11 @@ export function AnalyteCard({ analyte }: AnalyteCardProps) {
       </div>
       <div className={"analyte-basis" + (analyte.provisional ? " is-provisional" : "")}>
         <div className="basis-item">
-          <div className="basis-label">TEa basis</div>
+          <div className="basis-label">
+            {keepTEa("Total Allowable Error (TEa) basis")}
+          </div>
           <div className="basis-text">
-            {analyte.source || "Not yet documented in the TEa database"}
+            {analyte.source || "Not yet documented"}
           </div>
           {analyte.provisional && (
             <div className="basis-flag">
